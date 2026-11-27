@@ -1,3 +1,5 @@
+PLACE THIS FILE AT: crates/rustudio-render/src/gpu_caps.rs (replace the whole file, remove this first line)
+
 //! What the GPU can do and what rustudio asks of it: the device limits
 //! (only what the adapter offers), whether the renderer builds its reduced
 //! binding set (adapters under 24 sampled textures per stage, and OpenGL),
@@ -193,8 +195,8 @@ impl GpuCaps {
         // bandwidth and a thermal budget: the first frames (shaders
         // compiling, the place loading) at the lowest level, and
         // Automatic climbs from there as the frame times allow.
-        if cfg!(target_os = "android") {
-            return Some("Android (a phone's GPU)".into());
+        if cfg!(any(target_os = "android", target_os = "ios")) {
+            return Some("a tiling mobile GPU".into());
         }
         if old_intel(self.vendor, &self.name) {
             return Some("pre-Skylake Intel graphics".into());
