@@ -15,14 +15,16 @@ use std::path::PathBuf;
 pub fn home() -> PathBuf {
     #[cfg(target_os = "android")]
     return crate::android::files_dir();
-    #[cfg(all(unix, not(target_os = "android")))]
+    #[cfg(target_os = "ios")]
+    return rustudio_core::paths::ios_home();
+    #[cfg(all(unix, not(any(target_os = "android", target_os = "ios"))))]
     return std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
     #[cfg(not(unix))]
     return dirs::home_dir().unwrap_or_else(|| PathBuf::from("."));
 }
 
 /// Linux and the other XDG Unixes (not macOS, not Android).
-#[cfg(all(unix, not(any(target_os = "macos", target_os = "android"))))]
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "android", target_os = "ios"))))]
 fn xdg(var: &str, fallback: &str) -> PathBuf {
     std::env::var_os(var)
         .filter(|v| !v.is_empty())
@@ -34,9 +36,11 @@ fn xdg(var: &str, fallback: &str) -> PathBuf {
 /// rustudio already put there (the content link, the Studio download) keep
 /// being found.
 pub fn data() -> PathBuf {
+    #[cfg(target_os = "ios")]
+    return rustudio_core::paths::ios_home().join("Library/Application Support");
     #[cfg(target_os = "android")]
     return crate::android::data_dir();
-    #[cfg(all(unix, not(any(target_os = "macos", target_os = "android"))))]
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "android", target_os = "ios"))))]
     return home().join(".local/share");
     #[cfg(not(all(unix, not(target_os = "macos"))))]
     return dirs::data_local_dir().unwrap_or_else(home);
@@ -44,9 +48,11 @@ pub fn data() -> PathBuf {
 
 /// Settings: `$XDG_CONFIG_HOME` or `~/.config` on Linux.
 pub fn config() -> PathBuf {
+    #[cfg(target_os = "ios")]
+    return rustudio_core::paths::ios_home().join("Library/Application Support");
     #[cfg(target_os = "android")]
     return crate::android::config_dir();
-    #[cfg(all(unix, not(any(target_os = "macos", target_os = "android"))))]
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "android", target_os = "ios"))))]
     return xdg("XDG_CONFIG_HOME", ".config");
     #[cfg(not(all(unix, not(target_os = "macos"))))]
     return dirs::config_dir().unwrap_or_else(home);
@@ -54,9 +60,11 @@ pub fn config() -> PathBuf {
 
 /// State that outlives a run: `$XDG_STATE_HOME` or `~/.local/state` on Linux.
 pub fn state() -> PathBuf {
+    #[cfg(target_os = "ios")]
+    return rustudio_core::paths::ios_home().join("Library/Application Support");
     #[cfg(target_os = "android")]
     return crate::android::state_dir();
-    #[cfg(all(unix, not(any(target_os = "macos", target_os = "android"))))]
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "android", target_os = "ios"))))]
     return xdg("XDG_STATE_HOME", ".local/state");
     #[cfg(not(all(unix, not(target_os = "macos"))))]
     return dirs::data_local_dir().unwrap_or_else(home);
@@ -64,9 +72,11 @@ pub fn state() -> PathBuf {
 
 /// Caches: `$XDG_CACHE_HOME` or `~/.cache` on Linux.
 pub fn cache() -> PathBuf {
+    #[cfg(target_os = "ios")]
+    return rustudio_core::paths::ios_home().join("Library/Caches");
     #[cfg(target_os = "android")]
     return crate::android::cache_dir();
-    #[cfg(all(unix, not(any(target_os = "macos", target_os = "android"))))]
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "android", target_os = "ios"))))]
     return xdg("XDG_CACHE_HOME", ".cache");
     #[cfg(not(all(unix, not(target_os = "macos"))))]
     return dirs::cache_dir().unwrap_or_else(std::env::temp_dir);
@@ -74,9 +84,11 @@ pub fn cache() -> PathBuf {
 
 /// Where screenshots go: `~/Pictures` on Linux, the Pictures folder elsewhere.
 pub fn pictures() -> PathBuf {
+    #[cfg(target_os = "ios")]
+    return rustudio_core::paths::ios_home().join("Documents");
     #[cfg(target_os = "android")]
     return crate::android::pictures_dir();
-    #[cfg(all(unix, not(any(target_os = "macos", target_os = "android"))))]
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "android", target_os = "ios"))))]
     return home().join("Pictures");
     #[cfg(not(all(unix, not(target_os = "macos"))))]
     return dirs::picture_dir().unwrap_or_else(|| home().join("Pictures"));
