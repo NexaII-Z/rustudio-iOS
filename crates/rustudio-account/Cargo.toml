@@ -29,7 +29,7 @@ keyring = "4"
 
 # iOS: file-backed stand-in inside the app sandbox (vendor/ios/keyring).
 [target.'cfg(target_os = "ios")'.dependencies]
-keyring = { path = "../../vendor/ios/keyring" }
+keyring-ios-stub = { path = "../../vendor/ios/keyring" }
 
 [target.'cfg(target_os = "android")'.dependencies]
 keyring-core = "1"
