@@ -1,5 +1,3 @@
-PLACE THIS FILE AT: src/render.rs (replace the whole file, remove this first line)
-
 //! wgpu viewport renderer. Draws the scene into a float (HDR, MSAA-resolved)
 //! target, then a post pass tone-maps it into the texture egui shows as an
 //! image, so the 3D view docks like any other panel. The sun's shadow map is
