@@ -1,5 +1,3 @@
-PLACE THIS FILE AT: src/app.rs (replace the whole file, remove this first line)
-
 //! The editor: state shared by every panel, menus, toolbar, shortcuts and
 //! the docked layout.
 
