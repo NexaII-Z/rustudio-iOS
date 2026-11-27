@@ -1,7 +1,11 @@
 [package]
-name = "keyring"
+name = "keyring-ios-stub"
 version = "4.0.99"
 edition = "2021"
 description = "iOS stand-in for keyring: secrets in files inside the app sandbox"
 publish = false
 
+
+[lib]
+name = "keyring"
+path = "src/lib.rs"
