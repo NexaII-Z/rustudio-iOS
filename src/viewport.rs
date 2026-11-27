@@ -684,6 +684,20 @@ impl Editor {
                 ctx.request_repaint();
             }
         }
+        // iOS (no keyboard): the on-screen stick and the up / down buttons fly
+        // the camera the way W A S D and E / Q do.
+        #[cfg(target_os = "ios")]
+        {
+            let pad_ok = !driving && !self.game.is_playing() && !self.clean_view && !context_menu_open;
+            if pad_ok {
+                let touch_dir = ios_fly_pad(&ctx, rect);
+                if touch_dir != Vec3::ZERO {
+                    moving = true;
+                    self.game.cam.fly(touch_dir, dt, false, self.fly_boost(), &crate::studio_settings::camera_prefs());
+                    ctx.request_repaint();
+                }
+            }
+        }
         // Holding movement keys ramps the speed up. Studio clears its hold
         // counter as soon as no movement key is down, and while Shift is held
         //.
@@ -933,6 +947,20 @@ impl Editor {
             }
         }
         // -------------------------------------------------- select & gizmo
+        // iOS: one finger dragging on empty space turns the camera; the
+        // selection box needs a double tap first (tap, then press and drag).
+        if cfg!(target_os = "ios") && ctx.input(|i| i.pointer.button_pressed(PointerButton::Primary)) {
+            let now = ctx.input(|i| i.time);
+            let pos = ctx.input(|i| i.pointer.press_origin().or(i.pointer.interact_pos())).unwrap_or(Pos2::ZERO);
+            let last_id = egui::Id::new("ios_last_press");
+            let prev: Option<(f64, Pos2)> = ctx.data(|d| d.get_temp(last_id));
+            let armed = prev.is_some_and(|(t, q)| now - t < 0.45 && (pos - q).length() < 60.0);
+            ctx.data_mut(|d| {
+                d.insert_temp(last_id, (now, pos));
+                d.insert_temp(egui::Id::new("ios_dtap_armed"), armed);
+                d.insert_temp(egui::Id::new("ios_cam_look"), false);
+            });
+        }
         let primary_drag = resp.dragged_by(PointerButton::Primary) && (!alt || self.drag.is_some() || self.part_drag.is_some()) && !in_game && !brushing;
         if resp.drag_started_by(PointerButton::Primary) && self.tool != Tool::None && !in_game && !press_taken && !brushing {
             let start = ctx.input(|i| i.pointer.press_origin()).or(pointer);
@@ -950,6 +978,11 @@ impl Editor {
                     && self.start_part_drag(rect, p, ctrl || shift)
                 {
                     // Studio: pressing on a part and dragging moves it (src/part_drag.rs).
+                } else if cfg!(target_os = "ios")
+                    && !ctx.data(|d| d.get_temp::<bool>(egui::Id::new("ios_dtap_armed"))).unwrap_or(false)
+                {
+                    // A single finger: look around (the selection box is for a double tap).
+                    ctx.data_mut(|d| d.insert_temp(egui::Id::new("ios_cam_look"), true));
                 } else {
                     self.marquee = Some(p);
                     self.marquee_base = if ctrl || shift { self.game.doc.selection.clone() } else { Vec::new() };
@@ -966,6 +999,14 @@ impl Editor {
                     // Alt held: keep the starting orientation (no Align Dragged Objects).
                     d.alt = alt;
                     self.update_part_drag(rect, p);
+                } else if self.marquee.is_none()
+                    && ctx.data(|d| d.get_temp::<bool>(egui::Id::new("ios_cam_look"))).unwrap_or(false)
+                {
+                    // (two fingers are the pinch / pan above, not a look)
+                    if ctx.input(|i| i.multi_touch()).is_none() {
+                        self.game.cam.rotate(delta.x, delta.y);
+                        ctx.request_repaint();
+                    }
                 } else if let Some(start) = self.marquee {
                     // Studio highlights what the box holds while it is dragged.
                     // From 3 px of mouse travel (DragSelector.updateDrag).
@@ -2630,4 +2671,64 @@ mod outline_tests {
             assert!(s.delta.iter().all(|d| *d == 0), "buffers are left clear");
         }
     }
+}
+
+
+/// iOS: a stick (left) that flies the camera forward / back / left / right
+/// and two buttons (right) that raise and lower it, in the view's corners.
+/// Returns the direction held (x right, y up, z forward), zero when idle.
+#[cfg(target_os = "ios")]
+fn ios_fly_pad(ctx: &egui::Context, rect: Rect) -> Vec3 {
+    use egui::{Align2, Area, FontId, Id, Order};
+    let mut dir = Vec3::ZERO;
+    let radius = 62.0;
+    let margin = 36.0;
+    let edge = Stroke::new(2.0, Color32::from_white_alpha(130));
+    let dim = Color32::from_black_alpha(70);
+
+    let center = Pos2::new(rect.left() + margin + radius, rect.bottom() - margin - radius - 12.0);
+    Area::new(Id::new("ios_fly_stick")).order(Order::Foreground).fixed_pos(center - Vec2::splat(radius)).show(ctx, |ui| {
+        let (r, resp) = ui.allocate_exact_size(Vec2::splat(radius * 2.0), Sense::drag());
+        let painter = ui.painter();
+        painter.circle(r.center(), radius, dim, edge);
+        let mut knob = r.center();
+        if resp.dragged() || resp.is_pointer_button_down_on() {
+            if let Some(p) = ctx.input(|i| i.pointer.interact_pos()) {
+                let mut v = p - r.center();
+                let len = v.length();
+                if len > radius {
+                    v *= radius / len;
+                }
+                knob = r.center() + v;
+                let n = v / radius;
+                if n.length() > 0.2 {
+                    dir.x += n.x;
+                    dir.z -= n.y;
+                }
+            }
+        }
+        painter.circle(knob, radius * 0.42, Color32::from_white_alpha(150), edge);
+    });
+
+    let side = 64.0;
+    let right = rect.right() - margin - side;
+    let bottom = rect.bottom() - margin - 12.0;
+    for (name, label, y, up) in [
+        ("ios_fly_up", "▲", bottom - side * 2.0 - 14.0, true),
+        ("ios_fly_down", "▼", bottom - side, false),
+    ] {
+        Area::new(Id::new(name)).order(Order::Foreground).fixed_pos(Pos2::new(right, y)).show(ctx, |ui| {
+            let (r, resp) = ui.allocate_exact_size(Vec2::splat(side), Sense::click_and_drag());
+            let held = resp.is_pointer_button_down_on();
+            let fill = if held { Color32::from_white_alpha(90) } else { dim };
+            let painter = ui.painter();
+            painter.rect_filled(r, 14.0, fill);
+            painter.rect_stroke(r, 14.0, edge, egui::StrokeKind::Inside);
+            painter.text(r.center(), Align2::CENTER_CENTER, label, FontId::proportional(28.0), Color32::from_white_alpha(230));
+            if held {
+                dir.y += if up { 1.0 } else { -1.0 };
+            }
+        });
+    }
+    dir
 }
