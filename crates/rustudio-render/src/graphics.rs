@@ -1,5 +1,3 @@
-PLACE THIS FILE AT: crates/rustudio-render/src/graphics.rs (replace the whole file, remove this first line)
-
 //! Graphics quality. One struct ([`RenderSettings`]) says what the 3D view
 //! spends its GPU on; a quality level, 1 (cheapest) to 10, fills it in
 //! from the tables in src/mech.rs (`QUALITY_*`), as Studio's Settings
