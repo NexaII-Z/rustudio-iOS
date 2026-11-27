@@ -1,3 +1,5 @@
+PLACE THIS FILE AT: crates/rustudio-engine/src/touch_input.rs (replace the whole file, remove this first line)
+
 //! Fingers on the editor. egui's own touch support is thin: the first finger
 //! is the mouse pointer (with the left button down), so a finger laid on an
 //! Explorer row starts a drag of that row instead of scrolling the list,
@@ -792,7 +794,7 @@ pub fn game_touch() -> bool {
     *ON.get_or_init(|| match std::env::var("RUSTUDIO_TOUCH").as_deref() {
         Ok("0") | Ok("off") | Ok("false") => false,
         Ok("1") | Ok("on") | Ok("true") => true,
-        _ => cfg!(target_os = "android"),
+        _ => cfg!(any(target_os = "android", target_os = "ios")),
     })
 }
 
