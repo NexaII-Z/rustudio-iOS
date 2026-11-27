@@ -108,8 +108,12 @@ debug = "line-tables-only"
 
 # Desktop only: rfd 0.15 has no Android backend (its FileDialog traits
 # aren't implemented there). Android's picker is src/android/storage.rs.
-[target.'cfg(not(target_os = "android"))'.dependencies]
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 rfd = "0.15"
+
+# iOS: rfd has no backend there; a stand-in with the same calls (dialogs answer "cancelled").
+[target.'cfg(target_os = "ios")'.dependencies]
+rfd = { path = "vendor/ios/rfd" }
 
 [target.'cfg(target_os = "android")'.dependencies]
 # NativeActivity glue (android_main, the lifecycle, the soft keyboard) comes
