@@ -1,3 +1,5 @@
+PLACE THIS FILE AT: src/app.rs (replace the whole file, remove this first line)
+
 //! The editor: state shared by every panel, menus, toolbar, shortcuts and
 //! the docked layout.
 
@@ -2572,8 +2574,12 @@ impl eframe::App for RustudioApp {
         // paste brings the system clipboard's text.
         #[cfg(target_os = "ios")]
         {
+            // Only while a game runs: the editor's own touch handling (the
+            // fly stick and the up / down buttons, plain egui pointers) stays
+            // as it was before.
             let start_page = self.ed.start.visible && self.ed.game.doc.id == self.ed.start.doc_id;
-            self.ed.game.touch.set_enabled(!start_page, raw);
+            let running = self.ed.game.is_playing();
+            self.ed.game.touch.set_enabled(running && !start_page, raw);
             self.ed.game.touch.filter(ctx, raw, self.ed.game.frame_no);
         }
         #[cfg(target_os = "android")]
