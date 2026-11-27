@@ -1,0 +1,7 @@
+[package]
+name = "rfd"
+version = "0.15.99"
+edition = "2021"
+description = "iOS stand-in for rfd: same calls, every dialog answers cancelled"
+publish = false
+
