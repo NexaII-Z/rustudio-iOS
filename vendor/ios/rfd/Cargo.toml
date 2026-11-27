@@ -1,7 +1,11 @@
 [package]
-name = "rfd"
+name = "rfd-ios-stub"
 version = "0.15.99"
 edition = "2021"
 description = "iOS stand-in for rfd: same calls, every dialog answers cancelled"
 publish = false
 
+
+[lib]
+name = "rfd"
+path = "src/lib.rs"
