@@ -767,7 +767,7 @@ pub fn game_touch() -> bool {
     *ON.get_or_init(|| match std::env::var("RUSTUDIO_TOUCH").as_deref() {
         Ok("0") | Ok("off") | Ok("false") => false,
         Ok("1") | Ok("on") | Ok("true") => true,
-        _ => cfg!(target_os = "android"),
+        _ => cfg!(any(target_os = "android", target_os = "ios")),
     })
 }
 
