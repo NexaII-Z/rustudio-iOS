@@ -113,7 +113,7 @@ rfd = "0.15"
 
 # iOS: rfd has no backend there; a stand-in with the same calls (dialogs answer "cancelled").
 [target.'cfg(target_os = "ios")'.dependencies]
-rfd = { path = "vendor/ios/rfd" }
+rfd-ios-stub = { path = "vendor/ios/rfd" }
 
 [target.'cfg(target_os = "android")'.dependencies]
 # NativeActivity glue (android_main, the lifecycle, the soft keyboard) comes
