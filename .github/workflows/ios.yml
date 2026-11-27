@@ -1,0 +1,63 @@
+name: iOS
+
+# Builds rustudio for iOS (aarch64-apple-ios) and packs rustudio-ios.ipa.
+# The IPA is ad-hoc signed only: install it with Sideloadly, AltStore,
+# SideStore or TrollStore, which sign it with your own Apple ID / certificate.
+#
+# Default is a fast build (no LTO, 16 codegen units). Tick "full" for the
+# thin-LTO build the Android APKs use (much slower, a little faster at run time).
+
+on:
+  workflow_dispatch:
+    inputs:
+      full:
+        description: "Full release build (thin LTO, one codegen unit): slower to build"
+        required: false
+        default: false
+        type: boolean
+  push:
+    tags: ["v*"]
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+
+jobs:
+  ipa:
+    name: IPA (arm64)
+    runs-on: macos-14
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ios-${{ github.event.inputs.full == 'true' && 'full' || 'fast' }}
+
+      - name: Build
+        env:
+          CARGO_PROFILE_RELEASE_LTO: ${{ github.event.inputs.full == 'true' && 'thin' || 'off' }}
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: ${{ github.event.inputs.full == 'true' && '1' || '16' }}
+        run: cargo build --release --target aarch64-apple-ios --bin rustudio
+
+      - name: Pack IPA
+        run: |
+          mkdir -p dist
+          tools/ios/bundle.sh target/aarch64-apple-ios/release/rustudio dist/rustudio-ios.ipa
+          unzip -l dist/rustudio-ios.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rustudio-ios.ipa
+          path: dist/rustudio-ios.ipa
+          if-no-files-found: error
+          retention-days: 14
