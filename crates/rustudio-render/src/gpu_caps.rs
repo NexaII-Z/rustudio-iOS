@@ -1,5 +1,3 @@
-PLACE THIS FILE AT: crates/rustudio-render/src/gpu_caps.rs (replace the whole file, remove this first line)
-
 //! What the GPU can do and what rustudio asks of it: the device limits
 //! (only what the adapter offers), whether the renderer builds its reduced
 //! binding set (adapters under 24 sampled textures per stage, and OpenGL),
