@@ -15,14 +15,45 @@ use std::path::PathBuf;
 pub fn home() -> PathBuf {
     #[cfg(target_os = "android")]
     return crate::android_dirs::files_dir();
-    #[cfg(all(unix, not(target_os = "android")))]
+    #[cfg(target_os = "ios")]
+    return ios_home();
+    #[cfg(all(unix, not(any(target_os = "android", target_os = "ios"))))]
     return std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
     #[cfg(not(unix))]
     return dirs::home_dir().unwrap_or_else(|| PathBuf::from("."));
 }
 
+
+/// iOS: the app's own sandbox container. `$HOME` is normally it, but a
+/// sideloaded build can see it unset or pointing at `/` (where every write is
+/// refused with "Operation not permitted", os error 1), so a `$HOME` that
+/// can't be written to is replaced by the folder above `$TMPDIR`, which is
+/// always inside the container.
+#[cfg(target_os = "ios")]
+pub fn ios_home() -> PathBuf {
+    use std::sync::OnceLock;
+    static HOME: OnceLock<PathBuf> = OnceLock::new();
+    HOME.get_or_init(|| {
+        let writable = |p: &PathBuf| {
+            p != std::path::Path::new("/")
+                && std::fs::create_dir_all(p.join("Library/Application Support")).is_ok()
+        };
+        if let Some(h) = std::env::var_os("HOME").map(PathBuf::from).filter(writable) {
+            return h;
+        }
+        if let Some(t) = std::env::var_os("TMPDIR").map(PathBuf::from) {
+            let t = t.components().as_path().to_path_buf();
+            if let Some(parent) = t.parent().map(PathBuf::from).filter(writable) {
+                return parent;
+            }
+        }
+        std::env::temp_dir()
+    })
+    .clone()
+}
+
 /// Linux and the other XDG Unixes (not macOS, not Android).
-#[cfg(all(unix, not(any(target_os = "macos", target_os = "android"))))]
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "android", target_os = "ios"))))]
 fn xdg(var: &str, fallback: &str) -> PathBuf {
     std::env::var_os(var)
         .filter(|v| !v.is_empty())
@@ -34,9 +65,11 @@ fn xdg(var: &str, fallback: &str) -> PathBuf {
 /// rustudio already put there (the content link, the Studio download) keep
 /// being found.
 pub fn data() -> PathBuf {
+    #[cfg(target_os = "ios")]
+    return ios_home().join("Library/Application Support");
     #[cfg(target_os = "android")]
     return crate::android_dirs::data_dir();
-    #[cfg(all(unix, not(any(target_os = "macos", target_os = "android"))))]
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "android", target_os = "ios"))))]
     return home().join(".local/share");
     #[cfg(not(all(unix, not(target_os = "macos"))))]
     return dirs::data_local_dir().unwrap_or_else(home);
@@ -44,9 +77,11 @@ pub fn data() -> PathBuf {
 
 /// Settings: `$XDG_CONFIG_HOME` or `~/.config` on Linux.
 pub fn config() -> PathBuf {
+    #[cfg(target_os = "ios")]
+    return ios_home().join("Library/Application Support");
     #[cfg(target_os = "android")]
     return crate::android_dirs::config_dir();
-    #[cfg(all(unix, not(any(target_os = "macos", target_os = "android"))))]
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "android", target_os = "ios"))))]
     return xdg("XDG_CONFIG_HOME", ".config");
     #[cfg(not(all(unix, not(target_os = "macos"))))]
     return dirs::config_dir().unwrap_or_else(home);
@@ -54,9 +89,11 @@ pub fn config() -> PathBuf {
 
 /// State that outlives a run: `$XDG_STATE_HOME` or `~/.local/state` on Linux.
 pub fn state() -> PathBuf {
+    #[cfg(target_os = "ios")]
+    return ios_home().join("Library/Application Support");
     #[cfg(target_os = "android")]
     return crate::android_dirs::state_dir();
-    #[cfg(all(unix, not(any(target_os = "macos", target_os = "android"))))]
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "android", target_os = "ios"))))]
     return xdg("XDG_STATE_HOME", ".local/state");
     #[cfg(not(all(unix, not(target_os = "macos"))))]
     return dirs::data_local_dir().unwrap_or_else(home);
@@ -64,9 +101,11 @@ pub fn state() -> PathBuf {
 
 /// Caches: `$XDG_CACHE_HOME` or `~/.cache` on Linux.
 pub fn cache() -> PathBuf {
+    #[cfg(target_os = "ios")]
+    return ios_home().join("Library/Caches");
     #[cfg(target_os = "android")]
     return crate::android_dirs::cache_dir();
-    #[cfg(all(unix, not(any(target_os = "macos", target_os = "android"))))]
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "android", target_os = "ios"))))]
     return xdg("XDG_CACHE_HOME", ".cache");
     #[cfg(not(all(unix, not(target_os = "macos"))))]
     return dirs::cache_dir().unwrap_or_else(std::env::temp_dir);
@@ -74,9 +113,11 @@ pub fn cache() -> PathBuf {
 
 /// Where screenshots go: `~/Pictures` on Linux, the Pictures folder elsewhere.
 pub fn pictures() -> PathBuf {
+    #[cfg(target_os = "ios")]
+    return ios_home().join("Documents");
     #[cfg(target_os = "android")]
     return crate::android_dirs::pictures_dir();
-    #[cfg(all(unix, not(any(target_os = "macos", target_os = "android"))))]
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "android", target_os = "ios"))))]
     return home().join("Pictures");
     #[cfg(not(all(unix, not(target_os = "macos"))))]
     return dirs::picture_dir().unwrap_or_else(|| home().join("Pictures"));
