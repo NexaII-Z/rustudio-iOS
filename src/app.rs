@@ -2570,6 +2570,12 @@ impl eframe::App for RustudioApp {
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
         // Fingers: scroll / tap / hold / look, before egui sees them; a
         // paste brings the system clipboard's text.
+        #[cfg(target_os = "ios")]
+        {
+            let start_page = self.ed.start.visible && self.ed.game.doc.id == self.ed.start.doc_id;
+            self.ed.game.touch.set_enabled(!start_page, raw);
+            self.ed.game.touch.filter(ctx, raw, self.ed.game.frame_no);
+        }
         #[cfg(target_os = "android")]
         {
             // The Start Page is plain egui (lists that scroll by drag,
