@@ -1,5 +1,3 @@
-PLACE THIS FILE AT: crates/rustudio-engine/src/touch_input.rs (replace the whole file, remove this first line)
-
 //! Fingers on the editor. egui's own touch support is thin: the first finger
 //! is the mouse pointer (with the left button down), so a finger laid on an
 //! Explorer row starts a drag of that row instead of scrolling the list,
