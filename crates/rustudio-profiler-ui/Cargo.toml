@@ -17,8 +17,11 @@ pollster = "0.4"
 # Desktop only: rfd 0.15 has no Android backend (its FileDialog traits
 # aren't implemented there). On Android the window exports into the app's
 # data folder instead (dialogs.rs).
-[target.'cfg(not(target_os = "android"))'.dependencies]
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 rfd = "0.15"
+
+[target.'cfg(target_os = "ios")'.dependencies]
+rfd = { path = "../../vendor/ios/rfd" }
 
 [dev-dependencies]
 eframe = { version = "0.36", default-features = false, features = ["wgpu", "wayland", "x11", "default_fonts"] }
