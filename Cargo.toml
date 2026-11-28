@@ -114,6 +114,9 @@ rfd = "0.15"
 # iOS: rfd has no backend there; a stand-in with the same calls (dialogs answer "cancelled").
 [target.'cfg(target_os = "ios")'.dependencies]
 rfd-ios-stub = { path = "vendor/ios/rfd" }
+# The system pasteboard for the text bar (src/ios_text.rs).
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString"] }
 
 [target.'cfg(target_os = "android")'.dependencies]
 # NativeActivity glue (android_main, the lifecycle, the soft keyboard) comes
