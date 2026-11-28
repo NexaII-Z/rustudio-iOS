@@ -109,6 +109,11 @@ pub struct Zones {
     /// Where a finger starts the movement stick / presses jump.
     pub stick: Option<Rect>,
     pub jump: Option<Rect>,
+    /// Editing on a phone: `stick` flies the camera (W A S D) and `up` /
+    /// `down` hold E / Q, as the on-screen fly pad's fingers.
+    pub fly: bool,
+    pub up: Option<Rect>,
+    pub down: Option<Rect>,
     /// A transform handle is under the pointer (a press goes to it at once).
     pub handle_hover: bool,
     /// `Editor::frame_no` when these were written; older zones are stale.
@@ -117,7 +122,7 @@ pub struct Zones {
 
 impl Default for Zones {
     fn default() -> Self {
-        Self { viewport: Rect::NOTHING, playing: false, game: false, ui: Vec::new(), stick: None, jump: None, handle_hover: false, frame: 0 }
+        Self { viewport: Rect::NOTHING, playing: false, game: false, ui: Vec::new(), stick: None, jump: None, fly: false, up: None, down: None, handle_hover: false, frame: 0 }
     }
 }
 
@@ -228,6 +233,9 @@ pub struct Touch {
     fling: Option<Fling>,
     pub stick: Option<Stick>,
     jump: Option<TouchId>,
+    /// The fly pad's up / down fingers (E / Q held).
+    fly_up: Option<TouchId>,
+    fly_down: Option<TouchId>,
     /// Keys the stick / jump hold down.
     held: BTreeSet<Key>,
     /// Frames since the last touch: a mouse's own events pass when fingers
@@ -369,7 +377,19 @@ impl Touch {
                     self.push_game(GameTouch { id, phase, pos });
                     return true;
                 }
-                if fresh && self.zones.playing {
+                if fresh && self.zones.fly {
+                    if self.fly_up.is_none() && self.zones.up.is_some_and(|z| z.contains(pos)) {
+                        self.fly_up = Some(id);
+                        self.set_held(Key::E, true, out);
+                        return true;
+                    }
+                    if self.fly_down.is_none() && self.zones.down.is_some_and(|z| z.contains(pos)) {
+                        self.fly_down = Some(id);
+                        self.set_held(Key::Q, true, out);
+                        return true;
+                    }
+                }
+                if fresh && (self.zones.playing || self.zones.fly) {
                     if self.stick.is_none() && self.zones.stick.is_some_and(|z| z.contains(pos)) {
                         self.stick = Some(Stick { id, center: pos, pos, since: now, moved: false });
                         return true;
@@ -423,7 +443,7 @@ impl Touch {
                     self.sync_stick_keys(out);
                     return true;
                 }
-                if self.jump == Some(id) {
+                if self.jump == Some(id) || self.fly_up == Some(id) || self.fly_down == Some(id) {
                     return true;
                 }
                 let Some(p) = self.pointer.as_mut() else { return false };
@@ -500,6 +520,16 @@ impl Touch {
                 if self.jump == Some(id) {
                     self.jump = None;
                     self.set_held(Key::Space, false, out);
+                    return true;
+                }
+                if self.fly_up == Some(id) {
+                    self.fly_up = None;
+                    self.set_held(Key::E, false, out);
+                    return true;
+                }
+                if self.fly_down == Some(id) {
+                    self.fly_down = None;
+                    self.set_held(Key::Q, false, out);
                     return true;
                 }
                 let Some(p) = self.pointer.as_ref() else { return false };
@@ -599,6 +629,11 @@ impl Touch {
         }
     }
 
+    /// Whether the fly pad's up / down fingers are down now.
+    pub fn fly_held(&self) -> (bool, bool) {
+        (self.fly_up.is_some(), self.fly_down.is_some())
+    }
+
     fn set_held(&mut self, key: Key, down: bool, out: &mut Vec<Event>) {
         let was = self.held.contains(&key);
         if down && !was {
@@ -675,7 +710,9 @@ impl Touch {
     pub fn release_all(&mut self, out: &mut Vec<Event>) {
         self.stick = None;
         self.jump = None;
-        for k in [Key::W, Key::A, Key::S, Key::D, Key::Space] {
+        self.fly_up = None;
+        self.fly_down = None;
+        for k in [Key::W, Key::A, Key::S, Key::D, Key::Space, Key::E, Key::Q] {
             self.set_held(k, false, out);
         }
     }
