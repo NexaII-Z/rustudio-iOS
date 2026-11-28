@@ -2114,6 +2114,23 @@ impl Gui {
         !self.touch_fingers.is_empty()
     }
 
+    /// Where the ScrollingFrames are on screen (drawn this frame): the touch
+    /// layer scrolls a finger that lands there and presses at once elsewhere.
+    pub fn scrolling_rects(&self) -> Vec<Rect> {
+        self.hits
+            .iter()
+            .filter(|h| h.scrolling)
+            .map(|h| {
+                let r = Rect::from_points(&h.quad);
+                match h.clip {
+                    Some(c) => r.intersect(Rect::from_points(&c)),
+                    None => r,
+                }
+            })
+            .filter(|r| r.is_positive())
+            .collect()
+    }
+
     pub fn input(&mut self, ctx: &egui::Context, resp: &egui::Response, rect: Rect) -> bool {
         let pointer = self.pointer_override.or(resp.hover_pos()).filter(|p| rect.contains(*p));
         let under: Vec<Hit> = match pointer {
