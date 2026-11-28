@@ -828,7 +828,9 @@ impl Editor {
         let mut lines: Vec<LineVertex> = Vec::new();
         // (RUSTUDIO_NO_GRID hides it for lighting comparisons with Studio;
         // Studio's Play view has none, tools/fidelity demo shots.)
+        // (iOS draws no editor grid: its long line list cost frames on a phone.)
         if self.show_grid
+            && !cfg!(target_os = "ios")
             && !self.game.is_playing()
             && self.game.doc.kind == rustudio_core::doc::DocKind::Place
             && std::env::var_os("RUSTUDIO_NO_GRID").is_none()
