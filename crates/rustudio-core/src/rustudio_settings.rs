@@ -863,7 +863,7 @@ pub fn weak_gpu() -> bool {
 
 /// A Performance row's default when nothing is saved or set.
 fn choice_default(key: &str) -> Option<&'static str> {
-    choice_default_for(key, weak_gpu(), cfg!(target_os = "android"))
+    choice_default_for(key, weak_gpu(), cfg!(any(target_os = "android", target_os = "ios")))
 }
 
 /// `choice_default` by its inputs: Graphics quality is Automatic on a weak
