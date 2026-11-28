@@ -2603,6 +2603,14 @@ impl eframe::App for RustudioApp {
             // The window back in focus: the system bars hidden again.
             crate::android::system_bars::before_frame(raw);
         }
+        // iOS: the same finger layer as Android (scroll / tap / hold / look,
+        // the game's fingers, the edit-mode fly pad).
+        #[cfg(target_os = "ios")]
+        {
+            let start_page = self.ed.start.visible && self.ed.game.doc.id == self.ed.start.doc_id;
+            self.ed.game.touch.set_enabled(!start_page, raw);
+            self.ed.game.touch.filter(ctx, raw, self.ed.game.frame_no);
+        }
         #[cfg(target_os = "ios")]
         self.ios_text.before_frame(raw);
         // A scripted run's window on Windows sits on the real desktop: the
