@@ -796,6 +796,8 @@ impl Editor {
             && !self.clean_view
             && !roblox_dragger_idle
             && !anim_owns_viewport
+            // (a finger on the view is looking around or dragging, not hovering: no pick per frame)
+            && !(cfg!(target_os = "ios") && ctx.input(|i| i.pointer.primary_down()))
         {
             pointer
                 .filter(|p| self.screen_gui_at(*p).is_none())
