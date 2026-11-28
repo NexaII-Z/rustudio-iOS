@@ -87,7 +87,7 @@ impl Updater {
         // RUSTUDIO_NO_UPDATE_CHECK / RUSTUDIO_UI_SHOTS, or the rustudio option.
         // An Android APK is installed by the system: nothing here could put
         // a release in place, so the phone never asks.
-        let off = !rustudio_core::rustudio_settings::update_check() || cfg!(target_os = "android");
+        let off = !rustudio_core::rustudio_settings::update_check() || cfg!(any(target_os = "android", target_os = "ios"));
         if off {
             *stage.lock().unwrap() = Stage::Current;
         } else {
