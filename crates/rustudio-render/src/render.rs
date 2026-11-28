@@ -3920,7 +3920,7 @@ impl Renderer {
         // gives up after 1 s ("Could not lock adapter context").
         let warm_env = std::env::var("RUSTUDIO_SHADER_WARMUP").ok();
         let warm_off = warm_env.as_deref() == Some("0") || std::env::var_os("RUSTUDIO_NO_PIPELINE_PREBUILD").is_some();
-        let warm_full = !warm_off && (cfg!(target_os = "android") || warm_env.is_some());
+        let warm_full = !warm_off && (cfg!(any(target_os = "android", target_os = "ios")) || warm_env.is_some());
         if startup_samples(&r.caps) != 1 && !warm_off && (warm_full || one_sample_likely) {
             // The sets in the order the session needs them: one sample when
             // likely (a weak GPU's Automatic levels, Low detail), then the
