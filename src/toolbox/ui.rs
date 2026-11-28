@@ -345,6 +345,11 @@ impl Editor {
                 let (r, _) = ui.allocate_exact_size(Vec2::new(w, 28.0), Sense::hover());
                 ui.painter().rect(r, 4.0, theme::PANEL_DARK, Stroke::new(1.0, if self.toolbox.ui.search_focused { theme::SELECT } else { theme::DIVIDER }), StrokeKind::Inside);
                 icon(ui.painter(), Rect::from_center_size(Pos2::new(r.min.x + 14.0, r.center().y), Vec2::splat(15.0)), "search", theme::TEXT_DIM);
+                // (the magnifier is a Search button too: a phone's keyboard may not deliver Return)
+                let mag = ui.interact(Rect::from_center_size(Pos2::new(r.min.x + 14.0, r.center().y), Vec2::splat(26.0)), ui.id().with("tbsearchgo"), Sense::click());
+                if mag.clicked() && !self.toolbox.st.query.trim().is_empty() {
+                    submit = Some(self.toolbox.st.query.clone());
+                }
                 let text_r = Rect::from_min_max(Pos2::new(r.min.x + 26.0, r.min.y + 2.0), Pos2::new(r.max.x - 26.0, r.max.y - 2.0));
                 let te = egui::TextEdit::singleline(&mut self.toolbox.st.query).hint_text("Search").frame(egui::Frame::NONE).desired_width(text_r.width()).vertical_align(egui::Align::Center);
                 let resp = ui.put(text_r, te);
@@ -353,8 +358,19 @@ impl Editor {
                     let (cat, q) = (self.toolbox.current_cat(), self.toolbox.st.query.clone());
                     self.toolbox.want_suggestions(cat.as_deref(), &q);
                 }
-                if resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-                    submit = Some(self.toolbox.st.query.clone());
+                // Return: the key, or (iOS soft keyboard) a newline that came as text / IME
+                // commit, which a single-line field drops without losing focus.
+                let enter = ui.input(|i| {
+                    i.key_pressed(egui::Key::Enter)
+                        || i.raw.events.iter().any(|e| match e {
+                            egui::Event::Text(t) => t.contains('\n') || t.contains('\r'),
+                            egui::Event::Ime(egui::ImeEvent::Commit(t)) => t.contains('\n') || t.contains('\r'),
+                            _ => false,
+                        })
+                });
+                if (resp.has_focus() || resp.lost_focus()) && enter && !self.toolbox.st.query.trim().is_empty() {
+                    submit = Some(self.toolbox.st.query.trim().to_string());
+                    resp.surrender_focus();
                 }
                 if !self.toolbox.st.query.is_empty() {
                     let xr = Rect::from_center_size(Pos2::new(r.max.x - 13.0, r.center().y), Vec2::splat(18.0));
