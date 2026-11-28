@@ -619,7 +619,7 @@ impl Editor {
         // Two fingers on the view (touch screens): a pinch zooms toward the
         // fingers (the game's camera through its wheel while playing) and
         // moving both pans, as the middle button does.
-        if let Some(mt) = ctx.input(|i| i.multi_touch()) {
+        if let Some(mt) = ctx.input(|i| i.multi_touch()).filter(|_| !cfg!(target_os = "ios")) {
             let on_view = rect.contains(mt.center_pos)
                 && ctx.layer_id_at(mt.center_pos).is_none_or(|l| l.order == egui::Order::Background);
             if on_view && mt.num_touches == 2 {
@@ -685,18 +685,12 @@ impl Editor {
             }
         }
         // iOS (no keyboard): the on-screen stick and the up / down buttons fly
-        // the camera the way W A S D and E / Q do.
+        // the camera. The touch layer (src/touch_input.rs, `Zones::fly`) takes
+        // the fingers and holds W A S D / E Q, which the keys above read; this
+        // only draws the pad.
         #[cfg(target_os = "ios")]
-        {
-            let pad_ok = !driving && !self.game.is_playing() && !self.clean_view && !context_menu_open;
-            if pad_ok {
-                let touch_dir = ios_fly_pad(&ctx, rect);
-                if touch_dir != Vec3::ZERO {
-                    moving = true;
-                    self.game.cam.fly(touch_dir, dt, false, self.fly_boost(), &crate::studio_settings::camera_prefs());
-                    ctx.request_repaint();
-                }
-            }
+        if !driving && !self.game.is_playing() && !self.clean_view && !context_menu_open {
+            ios_draw_fly_pad(&ctx, rect, &self.game.touch);
         }
         // Holding movement keys ramps the speed up. Studio clears its hold
         // counter as soon as no movement key is down, and while Shift is held
@@ -769,6 +763,13 @@ impl Editor {
             // fingers. (Carrying the last frame's list over kept every frame's
             // rects for the whole session: a few more each frame, never dropped.)
             let ui = Vec::with_capacity(if game { 8 } else { 0 });
+            // The fly pad's zones (iOS, editing): the stick, the up and the down button.
+            #[cfg(target_os = "ios")]
+            let fly: Option<(egui::Rect, egui::Rect, egui::Rect)> =
+                (!driving && !self.game.is_playing() && !self.clean_view).then(|| ios_fly_layout(rect));
+            #[cfg(not(target_os = "ios"))]
+            let fly: Option<(egui::Rect, egui::Rect, egui::Rect)> = None;
+            let stick = stick.or(fly.map(|f| f.0));
             self.game.touch.zones = rustudio_engine::touch_input::Zones {
                 viewport: if menu_open { egui::Rect::NOTHING } else { visible },
                 playing: driving,
@@ -776,6 +777,9 @@ impl Editor {
                 ui,
                 stick,
                 jump,
+                fly: fly.is_some(),
+                up: fly.map(|f| f.1),
+                down: fly.map(|f| f.2),
                 handle_hover: hover_handle.is_some() || self.drag.is_some(),
                 frame: self.game.frame_no,
             };
@@ -956,7 +960,7 @@ impl Editor {
             let pos = ctx.input(|i| i.pointer.press_origin().or(i.pointer.interact_pos())).unwrap_or(Pos2::ZERO);
             let last_id = egui::Id::new("ios_last_press");
             let prev: Option<(f64, Pos2)> = ctx.data(|d| d.get_temp(last_id));
-            let armed = prev.is_some_and(|(t, q)| now - t < 0.45 && (pos - q).length() < 60.0);
+            let armed = prev.is_some_and(|(t, q)| now - t < 0.9 && (pos - q).length() < 80.0);
             ctx.data_mut(|d| {
                 d.insert_temp(last_id, (now, pos));
                 d.insert_temp(egui::Id::new("ios_dtap_armed"), armed);
@@ -2676,61 +2680,45 @@ mod outline_tests {
 }
 
 
-/// iOS: a stick (left) that flies the camera forward / back / left / right
-/// and two buttons (right) that raise and lower it, in the view's corners.
-/// Returns the direction held (x right, y up, z forward), zero when idle.
+/// iOS: where the fly pad's fingers land: the stick (left), and the up and
+/// down buttons (right), in the view's corners.
 #[cfg(target_os = "ios")]
-fn ios_fly_pad(ctx: &egui::Context, rect: Rect) -> Vec3 {
-    use egui::{Align2, Area, FontId, Id, Order};
-    let mut dir = Vec3::ZERO;
+fn ios_fly_layout(rect: Rect) -> (Rect, Rect, Rect) {
     let radius = 62.0;
     let margin = 36.0;
-    let edge = Stroke::new(2.0, Color32::from_white_alpha(130));
-    let dim = Color32::from_black_alpha(70);
-
     let center = Pos2::new(rect.left() + margin + radius, rect.bottom() - margin - radius - 12.0);
-    Area::new(Id::new("ios_fly_stick")).order(Order::Foreground).fixed_pos(center - Vec2::splat(radius)).show(ctx, |ui| {
-        let (r, resp) = ui.allocate_exact_size(Vec2::splat(radius * 2.0), Sense::drag());
-        let painter = ui.painter();
-        painter.circle(r.center(), radius, dim, edge);
-        let mut knob = r.center();
-        if resp.dragged() || resp.is_pointer_button_down_on() {
-            if let Some(p) = ctx.input(|i| i.pointer.interact_pos()) {
-                let mut v = p - r.center();
-                let len = v.length();
-                if len > radius {
-                    v *= radius / len;
-                }
-                knob = r.center() + v;
-                let n = v / radius;
-                if n.length() > 0.2 {
-                    dir.x += n.x;
-                    dir.z -= n.y;
-                }
-            }
-        }
-        painter.circle(knob, radius * 0.42, Color32::from_white_alpha(150), edge);
-    });
-
+    let stick = Rect::from_center_size(center, Vec2::splat(radius * 2.0 + 56.0));
     let side = 64.0;
     let right = rect.right() - margin - side;
     let bottom = rect.bottom() - margin - 12.0;
-    for (name, label, y, up) in [
-        ("ios_fly_up", "▲", bottom - side * 2.0 - 14.0, true),
-        ("ios_fly_down", "▼", bottom - side, false),
-    ] {
-        Area::new(Id::new(name)).order(Order::Foreground).fixed_pos(Pos2::new(right, y)).show(ctx, |ui| {
-            let (r, resp) = ui.allocate_exact_size(Vec2::splat(side), Sense::click_and_drag());
-            let held = resp.is_pointer_button_down_on();
-            let fill = if held { Color32::from_white_alpha(90) } else { dim };
-            let painter = ui.painter();
-            painter.rect_filled(r, 14.0, fill);
-            painter.rect_stroke(r, 14.0, edge, egui::StrokeKind::Inside);
-            painter.text(r.center(), Align2::CENTER_CENTER, label, FontId::proportional(28.0), Color32::from_white_alpha(230));
-            if held {
-                dir.y += if up { 1.0 } else { -1.0 };
-            }
-        });
+    let up = Rect::from_min_size(Pos2::new(right, bottom - side * 2.0 - 14.0), Vec2::splat(side));
+    let down = Rect::from_min_size(Pos2::new(right, bottom - side), Vec2::splat(side));
+    (stick, up, down)
+}
+
+/// iOS: draws the fly pad (stick, up / down); the touch layer owns the fingers.
+#[cfg(target_os = "ios")]
+fn ios_draw_fly_pad(ctx: &egui::Context, rect: Rect, touch: &rustudio_engine::touch_input::Touch) {
+    use egui::{Align2, FontId, Id, LayerId, Order};
+    let radius = 62.0;
+    let (stick_zone, up, down) = ios_fly_layout(rect);
+    let painter = ctx.layer_painter(LayerId::new(Order::Foreground, Id::new("ios_fly_pad")));
+    let edge = Stroke::new(2.0, Color32::from_white_alpha(130));
+    let dim = Color32::from_black_alpha(70);
+    let center = stick_zone.center();
+    painter.circle(center, radius, dim, edge);
+    let mut knob = center;
+    if let Some(s) = touch.stick.as_ref() {
+        let v = s.knob() - s.center;
+        let k = radius / rustudio_engine::touch_input::STICK_RADIUS;
+        knob = center + v * k;
     }
-    dir
+    painter.circle(knob, radius * 0.42, Color32::from_white_alpha(150), edge);
+    let (up_held, down_held) = touch.fly_held();
+    for (r, label, held) in [(up, "▲", up_held), (down, "▼", down_held)] {
+        let fill = if held { Color32::from_white_alpha(90) } else { dim };
+        painter.rect_filled(r, 14.0, fill);
+        painter.rect_stroke(r, 14.0, edge, egui::StrokeKind::Inside);
+        painter.text(r.center(), Align2::CENTER_CENTER, label, FontId::proportional(28.0), Color32::from_white_alpha(230));
+    }
 }
