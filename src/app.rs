@@ -454,6 +454,10 @@ pub struct RustudioApp {
     /// (src/android/text_bar.rs).
     #[cfg(target_os = "android")]
     text_bar: crate::android::text_bar::TextBar,
+    /// Undo / Redo / Cut / Copy / Paste for the focused text field on iOS
+    /// (src/ios_text.rs).
+    #[cfg(target_os = "ios")]
+    ios_text: crate::ios_text::TextBar,
     /// The display's refresh rate in Hz (0 unknown): the frame budget the
     /// CPU governor is told (src/android/perf_hint.rs).
     #[cfg_attr(not(target_os = "android"), allow(dead_code))]
@@ -824,6 +828,8 @@ impl RustudioApp {
             text_menu: Default::default(),
             #[cfg(target_os = "android")]
             text_bar: Default::default(),
+            #[cfg(target_os = "ios")]
+            ios_text: Default::default(),
             refresh_hz: display_refresh_hz(),
             cpu_usage: None,
             pace_next: None,
@@ -2570,16 +2576,6 @@ impl eframe::App for RustudioApp {
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
         // Fingers: scroll / tap / hold / look, before egui sees them; a
         // paste brings the system clipboard's text.
-        #[cfg(target_os = "ios")]
-        {
-            // Only while a game runs: the editor's own touch handling (the
-            // fly stick and the up / down buttons, plain egui pointers) stays
-            // as it was before.
-            let start_page = self.ed.start.visible && self.ed.game.doc.id == self.ed.start.doc_id;
-            let running = self.ed.game.is_playing();
-            self.ed.game.touch.set_enabled(running && !start_page, raw);
-            self.ed.game.touch.filter(ctx, raw, self.ed.game.frame_no);
-        }
         #[cfg(target_os = "android")]
         {
             // The Start Page is plain egui (lists that scroll by drag,
@@ -2607,6 +2603,8 @@ impl eframe::App for RustudioApp {
             // The window back in focus: the system bars hidden again.
             crate::android::system_bars::before_frame(raw);
         }
+        #[cfg(target_os = "ios")]
+        self.ios_text.before_frame(raw);
         // A scripted run's window on Windows sits on the real desktop: the
         // person's (or an idle session's) mouse pointer over it would hover
         // and click like the script (a ribbon tooltip in a screenshot). Linux
@@ -3325,6 +3323,8 @@ impl RustudioApp {
             self.text_bar.end_frame(&ctx, &self.keyboard, want);
             self.keyboard.end_frame(&ctx, textbox);
         }
+        #[cfg(target_os = "ios")]
+        self.ios_text.end_frame(&ctx);
         // The memory, as it grows (src/android/memory.rs).
         #[cfg(target_os = "android")]
         {
