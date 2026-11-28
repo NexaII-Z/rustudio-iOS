@@ -194,7 +194,7 @@ impl GpuCaps {
         // compiling, the place loading) at the lowest level, and
         // Automatic climbs from there as the frame times allow.
         if cfg!(any(target_os = "android", target_os = "ios")) {
-            return Some("a tiling mobile GPU".into());
+            return Some("Android (a phone's GPU)".into());
         }
         if old_intel(self.vendor, &self.name) {
             return Some("pre-Skylake Intel graphics".into());
@@ -292,7 +292,7 @@ pub fn world_gui_mips_budget() -> usize {
         return usize::MAX;
     }
     let budget = (b / 2).max(64 * 1024 * 1024);
-    if cfg!(target_os = "android") && std::env::var_os("RUSTUDIO_GUI_VRAM_MB").is_none() {
+    if cfg!(any(target_os = "android", target_os = "ios")) && std::env::var_os("RUSTUDIO_GUI_VRAM_MB").is_none() {
         return budget.min(64 * 1024 * 1024);
     }
     budget
