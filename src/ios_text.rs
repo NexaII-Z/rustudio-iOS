@@ -14,7 +14,7 @@
 
 use egui::{Align2, Event, Id, Key, Modifiers, Order};
 use objc2::rc::Retained;
-use objc2::runtime::AnyObject;
+use objc2::runtime::{AnyObject, Bool};
 use objc2::{class, msg_send};
 use objc2_foundation::NSString;
 
@@ -42,6 +42,24 @@ fn pasteboard_set(text: &str) {
     }
 }
 
+/// Hides the status bar (the clock, date and battery), which sits over the
+/// editor's menu bar (File, Edit, View ...) and takes its taps. Info.plist
+/// asks for it too (UIStatusBarHidden); this is the same request made to the
+/// running app, once.
+fn hide_status_bar() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        // SAFETY: -setStatusBarHidden: takes one BOOL; sharedApplication is
+        // the app's single UIApplication.
+        unsafe {
+            let app: Option<Retained<AnyObject>> = msg_send![class!(UIApplication), sharedApplication];
+            if let Some(app) = app {
+                let _: () = msg_send![&*app, setStatusBarHidden: Bool::YES];
+            }
+        }
+    });
+}
+
 #[derive(Default)]
 pub struct TextBar {
     /// Events for the next frame.
@@ -59,6 +77,7 @@ impl TextBar {
     /// At the end of the frame: text egui copied goes to the pasteboard, and
     /// the bar is drawn while a text field has the focus.
     pub fn end_frame(&mut self, ctx: &egui::Context) {
+        hide_status_bar();
         let copied: Option<String> = ctx.output(|o| {
             o.commands.iter().rev().find_map(|c| match c {
                 egui::OutputCommand::CopyText(s) if !s.is_empty() => Some(s.clone()),
