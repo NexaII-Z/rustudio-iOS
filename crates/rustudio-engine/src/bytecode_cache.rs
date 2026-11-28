@@ -18,9 +18,9 @@ const MIN_MEMORY: usize = 1024;
 /// (a fighting game's 685 scripts, 7 MB of Luau, compiled again each
 /// launch otherwise): nearly everything the memory cache keeps goes to
 /// disk too (a few MB, one file a script, in the app's cache directory).
-const MIN_DISK: usize = if cfg!(target_os = "android") { 4 * 1024 } else { 256 * 1024 };
+const MIN_DISK: usize = if cfg!(any(target_os = "android", target_os = "ios")) { 4 * 1024 } else { 256 * 1024 };
 /// Bytecode held in memory at most (later sources compile as before).
-const MEMORY_CAP: usize = if cfg!(target_os = "android") { 128 * 1024 * 1024 } else { 768 * 1024 * 1024 };
+const MEMORY_CAP: usize = if cfg!(any(target_os = "android", target_os = "ios")) { 128 * 1024 * 1024 } else { 768 * 1024 * 1024 };
 
 /// Luau's optimization level for every script: Studio's 1 (no inlining,
 /// so Output stacks keep every frame: runtime.rs Runtime::new). Roblox's
@@ -35,7 +35,7 @@ pub fn optimization_level() -> u8 {
             .ok()
             .and_then(|v| v.trim().parse::<u8>().ok())
             .filter(|l| *l <= 2)
-            .unwrap_or(if cfg!(target_os = "android") { 2 } else { 1 })
+            .unwrap_or(if cfg!(any(target_os = "android", target_os = "ios")) { 2 } else { 1 })
     })
 }
 
