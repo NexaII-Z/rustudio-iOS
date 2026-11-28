@@ -373,7 +373,7 @@ pub fn present_mode(no_vsync: bool) -> egui_wgpu::wgpu::PresentMode {
         Some("vsync") => PresentMode::AutoVsync,
         Some("novsync") => PresentMode::AutoNoVsync,
         _ if no_vsync => PresentMode::AutoNoVsync,
-        _ if interactive_mailbox() && cfg!(not(target_os = "android")) => PresentMode::Mailbox,
+        _ if interactive_mailbox() && cfg!(not(any(target_os = "android", target_os = "ios"))) => PresentMode::Mailbox,
         _ => PresentMode::AutoVsync,
     }
 }
@@ -389,7 +389,7 @@ pub fn present_mode(no_vsync: bool) -> egui_wgpu::wgpu::PresentMode {
 /// while the last one is still queued. `RUSTUDIO_FRAME_LATENCY` (1 to 3)
 /// overrides, for measuring.
 pub fn frame_latency() -> u32 {
-    let default = if cfg!(target_os = "android") { 2 } else { 1 };
+    let default = if cfg!(any(target_os = "android", target_os = "ios")) { 2 } else { 1 };
     std::env::var("RUSTUDIO_FRAME_LATENCY")
         .ok()
         .and_then(|v| v.trim().parse::<u32>().ok())
