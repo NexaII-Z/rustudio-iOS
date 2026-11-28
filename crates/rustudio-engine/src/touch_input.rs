@@ -575,8 +575,9 @@ impl Touch {
     /// Timers: the hold that turns a pending finger into a press, the
     /// handle check, the fling.
     fn tick(&mut self, ctx: &egui::Context, now: Instant, frame_no: u64, out: &mut Vec<Event>) {
-        // Play ended under a held stick or jump: their keys come up.
-        if (self.stick.is_some() || self.jump.is_some()) && self.zones_fresh(frame_no) && !self.zones.playing {
+        // Play ended under a held stick or jump: their keys come up. (The
+        // edit-mode fly pad, `Zones::fly`, holds the stick with no Play.)
+        if (self.stick.is_some() || self.jump.is_some()) && self.zones_fresh(frame_no) && !self.zones.playing && !self.zones.fly {
             self.release_all(out);
         }
         // Play ended (or the game let go of the fingers) under the game's
