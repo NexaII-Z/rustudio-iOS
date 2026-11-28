@@ -925,3 +925,4 @@ mod tests {
             assert_eq!(auto.frame(now, 0.5, 0.5, 5), None);
         }
     }
+}
