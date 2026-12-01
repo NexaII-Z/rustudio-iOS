@@ -994,9 +994,12 @@ impl Editor {
         // SAFETY: the document is not moved while this runs (the VMs
         // borrow theirs only inside plugin_tick / with_edit / the Play tick).
         let doc = unsafe { &mut *doc };
+        // A finger on a plugin panel is a mouse press at once (it drags,
+        // slides and scrolls its GUI), not the chrome's swipe-to-scroll.
+        self.game.touch.add_direct(rect, self.game.frame_no);
         let Editor {
             plugin_ui,
-            game: Game { cam, assets, render_state, fixed_dt, touch, .. },
+            game: Game { cam, assets, render_state, fixed_dt, .. },
             ..
         } = self;
         let slot = &mut plugin_ui.slots[n];
@@ -1015,9 +1018,6 @@ impl Editor {
                 roots: Roots::Widget(r),
             },
         );
-        // Fingers: a touch in this panel outside its ScrollingFrames presses and
-        // drags at once (rustudio_engine::touch_input `press_zone`).
-        touch.press_zone(rect, slot.gui.scrolling_rects());
         let mut q: Vec<In> = Vec::new();
         match explorer_drag_widget(&ctx, rect, r, xd, &mut plugin_ui.xdrag_over, plugin_ui.xdrag_dead, slot, &mut q) {
             XGui::Normal => {
