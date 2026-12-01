@@ -233,6 +233,12 @@ pub struct Touch {
     fling: Option<Fling>,
     pub stick: Option<Stick>,
     jump: Option<TouchId>,
+    /// Rects (set by `add_direct` for `direct_frame`) where a finger landing
+    /// is a mouse press at once, drag and all: plugin panels, the GUI
+    /// editor's handles. Elsewhere a quick swipe scrolls and a still finger
+    /// waits for the hold.
+    direct: Vec<Rect>,
+    direct_frame: u64,
     /// The fly pad's up / down fingers (E / Q held).
     fly_up: Option<TouchId>,
     fly_down: Option<TouchId>,
@@ -253,19 +259,6 @@ pub struct Touch {
     /// the viewport last read them.
     game_fingers: BTreeSet<TouchId>,
     game_events: Vec<GameTouch>,
-    /// Plugin panels drawn last frame (`press_zone`): a finger that lands in
-    /// one, outside its ScrollingFrames, is a press at once (a draggable
-    /// Frame, a slider, a resize grip), not a scroll of the chrome.
-    press_zones: Vec<PressZone>,
-    /// The ones drawn this frame, read by the next frame's fingers.
-    press_next: Vec<PressZone>,
-}
-
-/// A plugin panel and the ScrollingFrames inside it (screen points).
-#[derive(Clone, Debug)]
-struct PressZone {
-    panel: Rect,
-    scroll: Vec<Rect>,
 }
 
 fn key_event(key: Key, pressed: bool) -> Event {
@@ -297,8 +290,6 @@ impl Touch {
     /// the editor's frame counter, to tell fresh zones from stale ones.
     pub fn filter(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput, frame_no: u64) {
         let now = Instant::now();
-        // (panels that did not draw this frame are no longer press zones)
-        self.press_zones = std::mem::take(&mut self.press_next);
         // The pointer of a finger lifted last frame leaves now, ahead of
         // this frame's events.
         if std::mem::take(&mut self.gone) && self.pointer.is_none() {
@@ -419,25 +410,23 @@ impl Touch {
                     // (a lift in this same frame owes no PointerGone: the
                     // pointer is this finger now)
                     self.gone = false;
-                    let in_view = self.on_view(ctx, pos, frame_no);
+                    let direct = self.direct_frame == frame_no && self.direct.iter().any(|r| r.contains(pos));
+                    let in_view = !direct && self.on_view(ctx, pos, frame_no);
                     self.pointer = Some(Pointer {
                         id,
                         start: pos,
                         pos,
                         since: now,
                         in_view,
-                        mode: Mode::Pending,
+                        mode: if direct { Mode::Press } else { Mode::Pending },
                         samples: VecDeque::from([(now, pos)]),
                     });
                     // Hover follows at once (the viewport's handle hit test
                     // and the chrome's highlights use it).
                     out.push(Event::PointerMoved(pos));
-                    // A plugin panel's own area: the press goes out now.
-                    if !in_view && self.in_press_zone(pos) {
+                    if direct {
+                        // A press where it landed: the finger is a mouse here.
                         out.push(button(pos, PointerButton::Primary, true));
-                        if let Some(p) = self.pointer.as_mut() {
-                            p.mode = Mode::Press;
-                        }
                     }
                 } else if let Some(p) = self.pointer.as_mut() {
                     // A second finger on the 3D view: a pinch or a pan from
@@ -652,22 +641,19 @@ impl Touch {
         }
     }
 
+    /// A rect where a landing finger is a press at once (this frame's: the
+    /// touch layer reads it with the next frame's fingers).
+    pub fn add_direct(&mut self, r: Rect, frame_no: u64) {
+        if self.direct_frame != frame_no {
+            self.direct.clear();
+            self.direct_frame = frame_no;
+        }
+        self.direct.push(r);
+    }
+
     /// Whether the fly pad's up / down fingers are down now.
     pub fn fly_held(&self) -> (bool, bool) {
         (self.fly_up.is_some(), self.fly_down.is_some())
-    }
-
-    /// A plugin panel drawn this frame, with the screen rects of the
-    /// ScrollingFrames in it. A finger landing in the panel but not in one of
-    /// those presses at once and drags (the mouse's left button), so a
-    /// plugin's draggable Frames, sliders and grips work by touch; in a
-    /// ScrollingFrame a finger still scrolls it, and a held one drags.
-    pub fn press_zone(&mut self, panel: Rect, scroll: Vec<Rect>) {
-        self.press_next.push(PressZone { panel, scroll });
-    }
-
-    fn in_press_zone(&self, pos: Pos2) -> bool {
-        self.press_zones.iter().any(|z| z.panel.contains(pos) && !z.scroll.iter().any(|r| r.contains(pos)))
     }
 
     fn set_held(&mut self, key: Key, down: bool, out: &mut Vec<Event>) {
