@@ -22,7 +22,7 @@ on:
         type: choice
         options:
           - macos-26
-          - macos-15
+          - macos-latest
   push:
     tags: ["v*"]
 
