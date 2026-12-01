@@ -15,21 +15,12 @@ on:
         required: false
         default: false
         type: boolean
-      runner:
-        description: "macOS runner (if one waits too long in the queue, run again with the other)"
-        required: false
-        default: macos-26
-        type: choice
-        options:
-          - macos-26
-          - macos-latest
   push:
     tags: ["v*"]
 
 concurrency:
   group: ios-${{ github.ref }}
-  # A new run waits its turn; it no longer cancels the one before it.
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 env:
   CARGO_TERM_COLOR: always
@@ -39,7 +30,7 @@ env:
 jobs:
   ipa:
     name: IPA (arm64)
-    runs-on: ${{ github.event.inputs.runner || 'macos-26' }}
+    runs-on: macos-15
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
