@@ -920,9 +920,15 @@ impl Editor {
 
         // Playing: clicks, keys and the hotbar go to the game.
         // (a press a plugin took keeps its release and drag: not the editor's click)
+        // iOS: the GUI editor (hold a GUI object: Edit; drag its top-left corner
+        // to move it, its bottom-right to size it, on a grid of 5 or 10).
+        #[cfg(target_os = "ios")]
+        let gui_edit_took = self.ios_gui_edit(&ctx, rect, pointer);
+        #[cfg(not(target_os = "ios"))]
+        let gui_edit_took = false;
         let (pressed, held) = ctx.input(|i| (i.pointer.primary_pressed(), i.pointer.primary_down()));
         if pressed {
-            self.plugin_ui.press_taken = plugin_took;
+            self.plugin_ui.press_taken = plugin_took || gui_edit_took;
         }
         let press_taken = self.plugin_ui.press_taken;
         if !held && !pressed {
@@ -2722,5 +2728,234 @@ fn ios_draw_fly_pad(ctx: &egui::Context, rect: Rect, touch: &rustudio_engine::to
         painter.rect_filled(r, 14.0, fill);
         painter.rect_stroke(r, 14.0, edge, egui::StrokeKind::Inside);
         painter.text(r.center(), Align2::CENTER_CENTER, label, FontId::proportional(28.0), Color32::from_white_alpha(230));
+    }
+}
+
+
+#[cfg(target_os = "ios")]
+type GuiDrag = (Ref, bool, Pos2, [i32; 4]);
+
+#[cfg(target_os = "ios")]
+impl Editor {
+    /// A GuiObject's Position or Size, when it has one.
+    fn gui_udim2(&self, r: Ref, name: &str) -> Option<rbx_dom_weak::types::UDim2> {
+        match self.game.doc.dom.get_by_ref(r)?.properties.get(&ustr(name)) {
+            Some(Variant::UDim2(u)) => Some(u.clone()),
+            _ => None,
+        }
+    }
+
+    /// The phone's GUI editor. Hold a GUI object (a still finger, then lift)
+    /// for a menu with Edit GUI; while editing, a tap selects the GUI object
+    /// under it, its top-left corner handle moves it and its bottom-right
+    /// handle sizes it (Position / Size offsets on a grid of 5 or 10, one
+    /// undo step per drag), and holding again offers Unedit GUI. What was
+    /// done stays: each drag is already in the document. True when it took
+    /// the press (the view's own click, drag and selection box stand aside).
+    fn ios_gui_edit(&mut self, ctx: &egui::Context, rect: Rect, pointer: Option<Pos2>) -> bool {
+        use egui::{Area, Id, LayerId, Order};
+        use rbx_dom_weak::types::{UDim, UDim2};
+        let id_edit = Id::new("ios_gui_edit");
+        let id_snap = Id::new("ios_gui_snap");
+        let id_menu = Id::new("ios_gui_menu");
+        let id_press = Id::new("ios_gui_press");
+        let id_drag = Id::new("ios_gui_drag");
+        let mut editing = ctx.data(|d| d.get_temp::<bool>(id_edit)).unwrap_or(false);
+        let snap_px = ctx.data(|d| d.get_temp::<i32>(id_snap)).unwrap_or(5);
+        let now = ctx.input(|i| i.time);
+        let latest = ctx.input(|i| i.pointer.latest_pos());
+        let (pressed, released, down, clicked) = ctx.input(|i| {
+            (
+                i.pointer.button_pressed(PointerButton::Primary),
+                i.pointer.button_released(PointerButton::Primary),
+                i.pointer.primary_down(),
+                i.pointer.primary_clicked(),
+            )
+        });
+        let mut took = false;
+
+        // A long press: a finger that went down, stayed, and lifted opens the menu.
+        if pressed && !released {
+            if let Some(p) = latest {
+                ctx.data_mut(|d| d.insert_temp(id_press, (now, p, p)));
+            }
+        } else if down {
+            if let (Some(p), Some((t, s, _))) = (latest, ctx.data(|d| d.get_temp::<(f64, Pos2, Pos2)>(id_press))) {
+                ctx.data_mut(|d| d.insert_temp(id_press, (t, s, p)));
+            }
+        }
+        let mut opened_menu = false;
+        if released {
+            if let Some((t, s, l)) = ctx.data(|d| d.get_temp::<(f64, Pos2, Pos2)>(id_press)) {
+                ctx.data_mut(|d| d.remove_temp::<(f64, Pos2, Pos2)>(id_press));
+                let dragging = ctx.data(|d| d.get_temp::<GuiDrag>(id_drag)).is_some();
+                if now - t >= 0.2
+                    && (l - s).length() < 14.0
+                    && rect.contains(s)
+                    && !dragging
+                    && (editing || self.screen_gui_at(s).is_some())
+                {
+                    ctx.data_mut(|d| d.insert_temp(id_menu, s));
+                    // (the lift is no click on the view)
+                    self.plugin_ui.press_taken = true;
+                    opened_menu = true;
+                    took = true;
+                }
+            }
+        }
+
+        // The menu.
+        if let Some(mp) = ctx.data(|d| d.get_temp::<Pos2>(id_menu)) {
+            let mut close = false;
+            let mut toggle = false;
+            let shown = Area::new(Id::new("ios_gui_menu_area")).order(Order::Foreground).fixed_pos(mp).show(ctx, |ui| {
+                egui::Frame::popup(ui.style()).show(ui, |ui| {
+                    ui.set_min_width(170.0);
+                    ui.spacing_mut().button_padding = egui::vec2(16.0, 12.0);
+                    if ui.button(if editing { "Unedit GUI" } else { "Edit GUI" }).clicked() {
+                        toggle = true;
+                        close = true;
+                    }
+                    if ui.button("Close").clicked() {
+                        close = true;
+                    }
+                });
+            });
+            let inside = ctx.input(|i| i.pointer.interact_pos()).is_some_and(|p| shown.response.rect.contains(p));
+            if !opened_menu && ctx.input(|i| i.pointer.any_pressed()) && !inside {
+                close = true;
+            }
+            if toggle {
+                editing = !editing;
+                ctx.data_mut(|d| {
+                    d.insert_temp(id_edit, editing);
+                    d.remove_temp::<GuiDrag>(id_drag);
+                });
+            }
+            if close {
+                ctx.data_mut(|d| d.remove_temp::<Pos2>(id_menu));
+            }
+            took = true;
+        }
+        if !editing {
+            return took;
+        }
+
+        // The edit bar: the grid, and Done.
+        Area::new(Id::new("ios_gui_pill")).order(Order::Foreground).fixed_pos(rect.left_top() + Vec2::new(14.0, 14.0)).show(ctx, |ui| {
+            egui::Frame::popup(ui.style()).show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label("GUI edit");
+                    for g in [5, 10] {
+                        if ui.selectable_label(snap_px == g, format!("Grid {g}")).clicked() {
+                            ctx.data_mut(|d| d.insert_temp(id_snap, g));
+                        }
+                    }
+                    if ui.button("Done").clicked() {
+                        ctx.data_mut(|d| d.insert_temp(id_edit, false));
+                    }
+                });
+            });
+        });
+
+        // The selected GUI object and its two handles.
+        let target = match self.game.doc.selection.as_slice() {
+            [r] => Some(*r),
+            _ => None,
+        }
+        .filter(|r| self.gui_udim2(*r, "Position").is_some() && self.gui_udim2(*r, "Size").is_some());
+        let quad = target.and_then(|r| self.game.gui.quad_of(r)).filter(|q| rect.contains(q[0]) || rect.contains(q[2]));
+        let (tl_hit, br_hit) = quad
+            .map(|q| (Rect::from_center_size(q[0], Vec2::splat(52.0)), Rect::from_center_size(q[2], Vec2::splat(52.0))))
+            .unzip();
+
+        let mut drag = ctx.data(|d| d.get_temp::<GuiDrag>(id_drag));
+        if pressed {
+            if let (Some(p), Some(t)) = (latest, target) {
+                let hit = if tl_hit.is_some_and(|r| r.contains(p)) {
+                    Some(false)
+                } else if br_hit.is_some_and(|r| r.contains(p)) {
+                    Some(true)
+                } else {
+                    None
+                };
+                if let (Some(resize), Some(pos), Some(size)) = (hit, self.gui_udim2(t, "Position"), self.gui_udim2(t, "Size")) {
+                    let d = (t, resize, p, [pos.x.offset, pos.y.offset, size.x.offset, size.y.offset]);
+                    ctx.data_mut(|dd| dd.insert_temp(id_drag, d));
+                    drag = Some(d);
+                    took = true;
+                }
+            }
+        }
+        if let Some((r, resize, start, base)) = drag {
+            took = true;
+            if down {
+                if let Some(p) = latest {
+                    let d = p - start;
+                    let sn = |v: f32| ((v / snap_px as f32).round() as i32) * snap_px;
+                    let name = if resize { "Size" } else { "Position" };
+                    if let Some(cur) = self.gui_udim2(r, name) {
+                        let (bx, by) = if resize { (base[2], base[3]) } else { (base[0], base[1]) };
+                        let next = UDim2::new(
+                            UDim::new(cur.x.scale, sn(bx as f32 + d.x)),
+                            UDim::new(cur.y.scale, sn(by as f32 + d.y)),
+                        );
+                        if next != cur {
+                            self.game.doc.set_props(
+                                if resize { "Resize GUI" } else { "Move GUI" },
+                                vec![(r, ustr(name), Variant::UDim2(next))],
+                                Some("ios_gui_edit".to_string()),
+                            );
+                        }
+                    }
+                }
+            }
+            if !down || released {
+                ctx.data_mut(|dd| dd.remove_temp::<GuiDrag>(id_drag));
+            }
+        }
+
+        // A tap selects the GUI object under it.
+        if clicked && !took {
+            if let Some(p) = latest.or(pointer).filter(|p| rect.contains(*p)) {
+                let on_handle = tl_hit.is_some_and(|r| r.contains(p)) || br_hit.is_some_and(|r| r.contains(p));
+                if !on_handle {
+                    if let Some(r) = self.screen_gui_at(p) {
+                        self.game.doc.selection = vec![r];
+                        self.plugin_ui.press_taken = true;
+                        took = true;
+                    }
+                }
+            }
+        }
+
+        // Drawn over everything, and the touch layer hands a finger on a
+        // handle over as a press at once (no swipe, no hold).
+        if let Some(q) = quad {
+            let painter = ctx.layer_painter(LayerId::new(Order::Foreground, Id::new("ios_gui_edit_overlay")));
+            let blue = Color32::from_rgb(0, 162, 255);
+            let white = Stroke::new(2.0, Color32::WHITE);
+            painter.add(egui::Shape::closed_line(q.to_vec(), Stroke::new(2.0, blue)));
+            let a = Rect::from_center_size(q[0], Vec2::splat(26.0));
+            painter.rect_filled(a, 6.0, blue);
+            painter.rect_stroke(a, 6.0, white, egui::StrokeKind::Inside);
+            let c = a.center();
+            painter.line_segment([c - Vec2::new(7.0, 0.0), c + Vec2::new(7.0, 0.0)], Stroke::new(3.0, Color32::WHITE));
+            painter.line_segment([c - Vec2::new(0.0, 7.0), c + Vec2::new(0.0, 7.0)], Stroke::new(3.0, Color32::WHITE));
+            let b = Rect::from_center_size(q[2], Vec2::splat(26.0));
+            painter.rect_filled(b, 6.0, blue);
+            painter.rect_stroke(b, 6.0, white, egui::StrokeKind::Inside);
+            let c = b.center();
+            painter.add(egui::Shape::convex_polygon(
+                vec![c + Vec2::new(7.0, -7.0), c + Vec2::new(7.0, 7.0), c + Vec2::new(-7.0, 7.0)],
+                Color32::WHITE,
+                Stroke::NONE,
+            ));
+            if let (Some(a), Some(b)) = (tl_hit, br_hit) {
+                self.game.touch.add_direct(a, self.game.frame_no);
+                self.game.touch.add_direct(b, self.game.frame_no);
+            }
+        }
+        took
     }
 }
