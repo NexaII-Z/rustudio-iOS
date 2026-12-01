@@ -652,6 +652,8 @@ pub struct Gui {
     pub events: Vec<GuiEvent>,
     /// The last button clicked (the self-test reads it).
     pub last_click: Option<Ref>,
+    /// A finger dragging on a ScrollingFrame in a plugin panel: the frame it scrolls.
+    touch_scroll: Option<Ref>,
     /// Shapes drawn last frame (the self-test counts them).
     pub drawn: usize,
     /// SurfaceGuis / BillboardGuis under Workspace, in tree order (kept by
