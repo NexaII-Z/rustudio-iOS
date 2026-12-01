@@ -2114,23 +2114,6 @@ impl Gui {
         !self.touch_fingers.is_empty()
     }
 
-    /// Where the ScrollingFrames are on screen (drawn this frame): the touch
-    /// layer scrolls a finger that lands there and presses at once elsewhere.
-    pub fn scrolling_rects(&self) -> Vec<Rect> {
-        self.hits
-            .iter()
-            .filter(|h| h.scrolling)
-            .map(|h| {
-                let r = Rect::from_points(&h.quad);
-                match h.clip {
-                    Some(c) => r.intersect(Rect::from_points(&c)),
-                    None => r,
-                }
-            })
-            .filter(|r| r.is_positive())
-            .collect()
-    }
-
     pub fn input(&mut self, ctx: &egui::Context, resp: &egui::Response, rect: Rect) -> bool {
         let pointer = self.pointer_override.or(resp.hover_pos()).filter(|p| rect.contains(*p));
         let under: Vec<Hit> = match pointer {
@@ -2159,6 +2142,26 @@ impl Gui {
         let now: HashSet<Ref> = under.iter().map(|h| h.r).collect();
         let delta = ctx.input(|i| i.pointer.delta());
         let moved = delta != egui::Vec2::ZERO;
+        // A phone's finger dragging on a ScrollingFrame of a plugin panel
+        // scrolls it (the panel's fingers are presses, not wheel swipes),
+        // unless it landed on a button or a text box.
+        if plugin && cfg!(any(target_os = "android", target_os = "ios")) {
+            if ctx.input(|i| i.pointer.primary_down()) {
+                if self.touch_scroll.is_none()
+                    && ctx.input(|i| i.pointer.any_pressed())
+                    && top.as_ref().is_none_or(|t| !(t.button || t.textbox))
+                {
+                    self.touch_scroll = under.iter().rev().find(|h| h.scrolling).map(|h| h.r);
+                }
+                if let Some(sf) = self.touch_scroll {
+                    if moved {
+                        self.events.push(GuiEvent::ScrollDrag(sf, [-delta.x, -delta.y]));
+                    }
+                }
+            } else {
+                self.touch_scroll = None;
+            }
+        }
         if let Some(p) = pointer {
             let (x, y) = gui_xy(p);
             for h in &under {
@@ -3017,6 +3020,12 @@ impl Gui {
     /// The topmost GuiObject under a screen point (Studio selects it when
     /// clicked while editing). Empty transparent containers (a full-screen
     /// BackgroundTransparency=1 Frame holding a layout) are clicked through.
+    /// The corners (top-left, top-right, bottom-right, bottom-left) of `r` as
+    /// last drawn on screen, if it was.
+    pub fn quad_of(&self, r: Ref) -> Option<[Pos2; 4]> {
+        self.hits.iter().rev().find(|h| h.r == r && h.painted).map(|h| h.quad)
+    }
+
     pub fn object_at(&self, p: Pos2) -> Option<Ref> {
         self.hits
             .iter()
