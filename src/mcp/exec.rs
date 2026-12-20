@@ -10,7 +10,7 @@ use rustudio_engine::runtime::Side;
 use serde_json::{json, Value as J};
 
 use super::server::ToolResult;
-use super::{project_apply, sessions, tree, BatchUploadEntry, BatchUploadOutcome, Op, ProfileGuard, Step, UploadMeta};
+use super::{monetization, project_apply, sessions, tree, BatchUploadEntry, BatchUploadOutcome, Op, ProfileGuard, Step, UploadMeta};
 use crate::app::Editor;
 
 type R<T> = Result<T, String>;
@@ -108,6 +108,10 @@ impl Editor {
             "open_roblox_place" => self.mcp_open_roblox(a),
             "join_team_create" => self.mcp_join(a),
             "save_place" => self.mcp_save_place(a).map(Into::into),
+            "get_selection" => Ok(self.mcp_get_selection().into()),
+            "list_game_passes" | "create_game_pass" | "update_game_pass" | "list_developer_products" | "create_developer_product" | "update_developer_product" => {
+                self.mcp_monetization(tool, a)
+            }
             "upload_asset" => self.mcp_upload_asset(a),
             "upload_assets" => self.mcp_upload_assets(a),
             "team_create_commit_drafts" => self.mcp_drafts(a, true).map(Into::into),
@@ -856,6 +860,96 @@ impl Editor {
         Ok(ToolResult::text(format!("Saved to {} (now the place's file)", file.display())))
     }
 
+    /// The Explorer / 3D selection.
+    fn mcp_get_selection(&self) -> ToolResult {
+        let doc = &self.game.doc;
+        let items: Vec<J> = doc
+            .selection
+            .iter()
+            .filter_map(|r| {
+                let inst = doc.dom.get_by_ref(*r)?;
+                Some(json!({ "path": tree::path(doc, *r), "class": inst.class.as_str(), "id": tree::id(*r) }))
+            })
+            .collect();
+        ToolResult::json(&json!({ "count": items.len(), "selected": items, "mode": if self.game.play.is_some() { "play" } else { "edit" } }))
+    }
+
+    /// Game passes and developer products: the web call runs on a thread.
+    fn mcp_monetization(&mut self, tool: &str, a: &J) -> R<Step> {
+        let kind = if tool.contains("game_pass") { monetization::Kind::GamePass } else { monetization::Kind::DevProduct };
+        let universe = match a.get("universe_id") {
+            None | Some(J::Null) => self
+                .game
+                .doc
+                .cloud
+                .as_ref()
+                .map(|o| o.universe_id)
+                .filter(|&u| u > 0)
+                .ok_or("No universe_id: pass the experience's universe id, or open its place from Roblox first (File > Open from Roblox).")?,
+            Some(v) => v.as_u64().filter(|&u| u > 0).ok_or("universe_id must be a positive integer")?,
+        };
+        let session = if std::env::var_os("RUSTUDIO_NO_SESSION").is_some() {
+            None
+        } else {
+            self.game.account.shared_client().and_then(|c| c.lock().ok().and_then(|g| g.as_ref().map(|c| c.session.downloader())))
+        }
+        .ok_or("Not signed in to a Roblox account (sign in via the account button in the top-right corner).")?;
+        let what = format!("{tool} (universe {universe})");
+        let (tx, rx) = std::sync::mpsc::channel();
+        if tool.starts_with("list_") {
+            let token = s(a, "page_token").map(String::from);
+            let for_sale = a.get("for_sale").and_then(|v| v.as_bool());
+            std::thread::Builder::new()
+                .name("rustudio-mcp-monetization".into())
+                .spawn(move || {
+                    let _ = tx.send(monetization::list(&session, kind, universe, token.as_deref(), for_sale));
+                })
+                .map_err(|e| format!("Could not start the request thread: {e}"))?;
+            return Ok(Step::Wait(Op::Http { rx, what }, Duration::from_secs(60)));
+        }
+        let id_key = if kind == monetization::Kind::GamePass { "game_pass_id" } else { "product_id" };
+        let id = if tool.starts_with("update_") {
+            Some(a.get(id_key).and_then(|v| v.as_u64()).filter(|&i| i > 0).ok_or_else(|| format!("\"{id_key}\" must be a positive integer"))?)
+        } else {
+            None
+        };
+        let name = s(a, "name").map(|n| n.trim().to_string());
+        if id.is_none() && name.as_deref().is_none_or(str::is_empty) {
+            return Err("\"name\" is required to create".into());
+        }
+        let price = match a.get("price") {
+            None | Some(J::Null) => None,
+            Some(v) => Some(v.as_u64().ok_or("price must be a non-negative integer (Robux)")?),
+        };
+        let for_sale = a.get("is_for_sale").and_then(|v| v.as_bool());
+        if for_sale == Some(true) && price.is_none() && id.is_none() {
+            return Err("A new item put on sale needs a price (Robux).".into());
+        }
+        let image = match s(a, "image") {
+            None => None,
+            Some(_) => Some(monetization::read_image(&path_arg(a, "image")?)?),
+        };
+        let spec = monetization::Spec {
+            kind,
+            universe,
+            id,
+            name,
+            description: s(a, "description").map(String::from),
+            price,
+            for_sale,
+            regional_pricing: a.get("regional_pricing").and_then(|v| v.as_bool()),
+            managed_pricing: a.get("managed_pricing").and_then(|v| v.as_bool()),
+            image,
+        };
+        std::thread::Builder::new()
+            .name("rustudio-mcp-monetization".into())
+            .spawn(move || {
+                let _ = tx.send(monetization::save(&session, &spec));
+            })
+            .map_err(|e| format!("Could not start the request thread: {e}"))?;
+        Ok(Step::Wait(Op::Http { rx, what }, Duration::from_secs(120)))
+    }
+
     fn mcp_upload_asset(&mut self, a: &J) -> R<Step> {
         let file = path_arg(a, "file")?;
         if !file.is_file() {
@@ -1332,6 +1426,18 @@ impl Editor {
                     Some(ToolResult::error("Asset upload thread stopped unexpectedly"))
                 }
             },
+            Op::Http { rx, what } => match rx.try_recv() {
+                Ok(Ok(v)) => {
+                    self.info(format!("{what}: done"));
+                    Some(ToolResult::json(&v))
+                }
+                Ok(Err(e)) => {
+                    self.error(format!("{what}: {e}"));
+                    Some(ToolResult::error(e))
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => None,
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => Some(ToolResult::error("The request thread stopped unexpectedly")),
+            },
             Op::UploadBatch { rx } => match rx.try_recv() {
                 Ok(outcome) => {
                     let mut assets = Vec::new();
@@ -1483,6 +1589,7 @@ impl Editor {
             }
             Op::Upload { .. } => ToolResult::error("Asset upload timed out after 3 minutes"),
             Op::UploadBatch { .. } => ToolResult::error("Batch asset upload timed out"),
+            Op::Http { what, .. } => ToolResult::error(format!("{what} timed out; Roblox may still have applied it, so list the items before trying again")),
             Op::Profile { .. } => ToolResult::error("Profile capture timed out"),
         }
     }
