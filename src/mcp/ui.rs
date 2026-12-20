@@ -255,14 +255,16 @@ impl Editor {
     }
 
     /// The link for Claude's "Add custom connector" (claude.ai and the phone
-    /// app): a public address plus the secret path.
+    /// app): the relay's public address plus the secret path.
     fn mcp_claude_link_ui(&mut self, ui: &mut egui::Ui) {
         ui.label(RichText::new("Claude on claude.ai or the phone app").strong());
         ui.label(
             RichText::new(
-                "1. Turn MCP on (Settings tab).  2. Turn on the public link below.  3. Copy the link.  \
-                 4. In Claude: Settings > Connectors > Add custom connector, paste it, and add it.  \
-                 Then start a chat and Claude can use this window.",
+                "One-time setup: 1. Make a free Cloudflare API token (the \"Edit Cloudflare Workers\" template) and note your Account ID.  \
+                 2. Copy the deploy script below and run it with Python: it puts a small relay on your Cloudflare account and prints its address.  \
+                 3. Paste the address here and turn on the public link.  \
+                 4. Copy the link; in Claude: Settings > Connectors > Add custom connector, paste it.  \
+                 The link stays the same from then on. Keep rustudio open (iOS pauses background apps).",
             )
             .small()
             .color(theme::TEXT_DIM),
@@ -271,33 +273,39 @@ impl Editor {
             ui.label(RichText::new("MCP is off: turn it on in the Settings tab first.").color(theme::WARN));
             return;
         }
+        if ui.button("Copy deploy script (Python)").on_hover_text("Contains your relay key; it isn't a Cloudflare secret, but keep it to yourself").clicked() {
+            ui.ctx().copy_text(super::relay::deploy_script(&self.mcp.settings.relay_key));
+        }
+        ui.label(RichText::new("Public address (the one the script prints, or a tunnel of your own pointing at this port)").small().color(theme::TEXT_DIM));
+        let mut address = self.mcp.settings.public_url.clone();
+        if ui.add(egui::TextEdit::singleline(&mut address).hint_text("https://rustudio-relay.yourname.workers.dev").desired_width(f32::INFINITY)).changed() {
+            self.mcp.settings.public_url = address;
+            self.mcp.relay = None;
+            self.mcp.save_settings();
+        }
         let mut remote = self.mcp.settings.remote;
-        if ui.checkbox(&mut remote, "Public link (built-in tunnel)").changed() {
+        if ui.checkbox(&mut remote, "Public link on (connect to the relay)").changed() {
             self.mcp.settings.remote = remote;
             self.mcp.save_settings();
         }
-        match self.mcp.tunnel.as_ref().map(|t| t.state()) {
-            Some(super::tunnel::State::Starting) => {
+        match self.mcp.relay.as_ref().map(|r| r.state()) {
+            Some(super::relay::State::Starting) => {
                 ui.horizontal(|ui| {
                     ui.spinner();
-                    ui.label("Opening the tunnel…");
+                    ui.label("Connecting to the relay…");
                 });
                 ui.ctx().request_repaint_after(std::time::Duration::from_millis(400));
             }
-            Some(super::tunnel::State::Failed(e)) => {
-                ui.label(RichText::new(format!("The tunnel didn't open: {e}")).color(theme::ERROR));
-                if ui.button("Retry").clicked() {
-                    self.mcp.tunnel = None;
-                }
+            Some(super::relay::State::Up) => {
+                ui.label(RichText::new("Connected to your relay.").color(GREEN));
+                ui.ctx().request_repaint_after(std::time::Duration::from_millis(1500));
             }
-            _ => {}
-        }
-        ui.label(RichText::new("Your own public address (optional: Cloudflare Tunnel, Tailscale Funnel, ngrok … pointing at this port)").small().color(theme::TEXT_DIM));
-        let mut custom = self.mcp.settings.public_url.clone();
-        let edited = ui.add(egui::TextEdit::singleline(&mut custom).hint_text("https://my-box.example.com").desired_width(f32::INFINITY)).changed();
-        if edited {
-            self.mcp.settings.public_url = custom;
-            self.mcp.save_settings();
+            Some(super::relay::State::Failed(e)) => {
+                ui.label(RichText::new(format!("Not connected: {e}")).color(theme::ERROR));
+                ui.label(RichText::new("It tries again by itself.").small().color(theme::TEXT_DIM));
+                ui.ctx().request_repaint_after(std::time::Duration::from_millis(1500));
+            }
+            None => {}
         }
         match self.mcp.connector_link() {
             Some(link) => {
@@ -309,13 +317,20 @@ impl Editor {
                 });
                 let mut shown = link;
                 ui.add(egui::TextEdit::multiline(&mut shown).font(egui::TextStyle::Monospace).desired_rows(2).desired_width(f32::INFINITY));
-                if ui.small_button("New link (the old one stops working)").clicked() {
-                    self.mcp.settings.token = super::settings::new_token();
-                    self.mcp.save_settings();
-                }
+                ui.horizontal(|ui| {
+                    if ui.small_button("New link (the old one stops working)").clicked() {
+                        self.mcp.settings.token = super::settings::new_token();
+                        self.mcp.save_settings();
+                    }
+                    if ui.small_button("New relay key").on_hover_text("Then copy the deploy script and run it again").clicked() {
+                        self.mcp.settings.relay_key = super::settings::new_token();
+                        self.mcp.relay = None;
+                        self.mcp.save_settings();
+                    }
+                });
             }
             None => {
-                ui.label(RichText::new("No link yet: turn the public link on, or enter your own address.").color(theme::TEXT_DIM));
+                ui.label(RichText::new("No link yet: enter the public address.").color(theme::TEXT_DIM));
             }
         }
         ui.add_space(6.0);
