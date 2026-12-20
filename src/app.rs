@@ -1053,7 +1053,7 @@ impl Editor {
     /// A Roblox TextBox has the keyboard: the game's in Play, or a plugin
     /// GUI's (a widget's, CoreGui's). The soft keyboard comes up for it
     /// (src/android/keyboard.rs).
-    #[cfg(target_os = "android")]
+    #[cfg(any(target_os = "android", target_os = "ios"))]
     pub fn textbox_focused(&self) -> bool {
         (self.game.play.is_some() && self.game.gui.focus.is_some()) || self.plugin_ui.has_text_focus()
     }
@@ -3332,7 +3332,10 @@ impl RustudioApp {
             self.keyboard.end_frame(&ctx, textbox);
         }
         #[cfg(target_os = "ios")]
-        self.ios_text.end_frame(&ctx);
+        {
+            let textbox = self.ed.textbox_focused();
+            self.ios_text.end_frame(&ctx, textbox);
+        }
         // The memory, as it grows (src/android/memory.rs).
         #[cfg(target_os = "android")]
         {
