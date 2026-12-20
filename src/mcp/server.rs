@@ -76,7 +76,7 @@ pub struct ClientInfo {
 pub struct Shared {
     pub token: String,
     pub require_token: bool,
-    /// A public link is open (the tunnel, or an address of the person's own):
+    /// A public link is open (the relay, or an address of the person's own):
     /// the token is required whatever `require_token` says.
     pub remote: bool,
     /// MCP sessions by Mcp-Session-Id.
