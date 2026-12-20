@@ -2829,7 +2829,7 @@ impl Editor {
                 editing = !editing;
                 ctx.data_mut(|d| {
                     d.insert_temp(id_edit, editing);
-                    d.remove_temp::<GuiDrag>(id_drag);
+                    d.remove::<GuiDrag>(id_drag);
                 });
             }
             if close {
@@ -2911,7 +2911,7 @@ impl Editor {
                 }
             }
             if !down || released {
-                ctx.data_mut(|dd| dd.remove_temp::<GuiDrag>(id_drag));
+                ctx.data_mut(|dd| dd.remove::<GuiDrag>(id_drag));
             }
         }
 
