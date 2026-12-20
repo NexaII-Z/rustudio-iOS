@@ -31,10 +31,13 @@ pub enum Group {
     /// Writes that reach a live Team Create server: any edit while the open
     /// place is live, committing / discarding script drafts.
     Live,
+    /// Game passes and developer products of an experience: list, create,
+    /// change price / name / for-sale (what an agent makes here is real).
+    Monetize,
 }
 
 impl Group {
-    pub const ALL: [Group; 5] = [Group::Read, Group::Edit, Group::Play, Group::Places, Group::Live];
+    pub const ALL: [Group; 6] = [Group::Read, Group::Edit, Group::Play, Group::Places, Group::Live, Group::Monetize];
 
     pub fn key(self) -> &'static str {
         match self {
@@ -43,6 +46,7 @@ impl Group {
             Group::Play => "play",
             Group::Places => "places",
             Group::Live => "live",
+            Group::Monetize => "monetize",
         }
     }
 
@@ -53,6 +57,7 @@ impl Group {
             Group::Play => "Play and input",
             Group::Places => "Open and save places",
             Group::Live => "Live Team Create writes",
+            Group::Monetize => "Game passes and developer products",
         }
     }
 
@@ -63,6 +68,7 @@ impl Group {
             Group::Play => "Play / Run / Stop, Luau on the Play server or client, keys and clicks, the camera",
             Group::Places => "Open a place file, a Roblox place or a Team Create session; save copies to files; upload assets to Roblox",
             Group::Live => "Edits while the open place is a live Team Create session reach every collaborator; committing and discarding script drafts",
+            Group::Monetize => "List, create and change an experience's game passes and developer products (name, description, price, on sale, icon) with the signed-in account",
         }
     }
 }
@@ -97,12 +103,13 @@ pub struct Groups {
     pub play: bool,
     pub places: bool,
     pub live: bool,
+    pub monetize: bool,
 }
 
 impl Default for Groups {
     fn default() -> Self {
-        // Live writes are off until the person turns them on.
-        Groups { read: true, edit: true, play: true, places: true, live: false }
+        // Live writes and monetization are off until the person turns them on.
+        Groups { read: true, edit: true, play: true, places: true, live: false, monetize: false }
     }
 }
 
@@ -114,6 +121,7 @@ impl Groups {
             Group::Play => self.play,
             Group::Places => self.places,
             Group::Live => self.live,
+            Group::Monetize => self.monetize,
         }
     }
 
@@ -124,6 +132,7 @@ impl Groups {
             Group::Play => &mut self.play,
             Group::Places => &mut self.places,
             Group::Live => &mut self.live,
+            Group::Monetize => &mut self.monetize,
         }
     }
 }
@@ -138,6 +147,13 @@ pub struct McpSettings {
     pub token: String,
     pub groups: Groups,
     pub confirm: Confirm,
+    /// Open a public HTTPS link to this window (built-in tunnel), for
+    /// clients that live on the internet: claude.ai's connectors, the phone app.
+    pub remote: bool,
+    /// A public address of your own (Cloudflare Tunnel, Tailscale Funnel,
+    /// ngrok …) that reaches this window's port; used in the link instead of
+    /// the built-in tunnel's.
+    pub public_url: String,
 }
 
 impl Default for McpSettings {
@@ -149,6 +165,8 @@ impl Default for McpSettings {
             token: String::new(),
             groups: Groups::default(),
             confirm: Confirm::Live,
+            remote: false,
+            public_url: String::new(),
         }
     }
 }
