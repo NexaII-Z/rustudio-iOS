@@ -147,13 +147,16 @@ pub struct McpSettings {
     pub token: String,
     pub groups: Groups,
     pub confirm: Confirm,
-    /// Open a public HTTPS link to this window (built-in tunnel), for
-    /// clients that live on the internet: claude.ai's connectors, the phone app.
+    /// Connect out to the relay at `public_url` (relay.rs), for clients that
+    /// live on the internet: claude.ai's connectors, the phone app.
     pub remote: bool,
-    /// A public address of your own (Cloudflare Tunnel, Tailscale Funnel,
-    /// ngrok …) that reaches this window's port; used in the link instead of
-    /// the built-in tunnel's.
+    /// The public address: your relay's (relay_deploy.py prints it), or a
+    /// tunnel of your own (Cloudflare Tunnel, Tailscale Funnel, ngrok …) that
+    /// reaches this window's port, with `remote` off.
     pub public_url: String,
+    /// The key the relay at `public_url` lets RuStudio connect with
+    /// (relay.rs; the deploy script has it).
+    pub relay_key: String,
 }
 
 impl Default for McpSettings {
@@ -167,6 +170,7 @@ impl Default for McpSettings {
             confirm: Confirm::Live,
             remote: false,
             public_url: String::new(),
+            relay_key: String::new(),
         }
     }
 }
@@ -195,6 +199,9 @@ impl McpSettings {
             .unwrap_or_default();
         if s.token.len() < 16 {
             s.token = new_token();
+        }
+        if s.relay_key.len() < 16 {
+            s.relay_key = new_token();
         }
         s
     }
