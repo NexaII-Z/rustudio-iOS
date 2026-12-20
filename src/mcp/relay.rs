@@ -106,6 +106,7 @@ fn set_timeout(ws: &mut Socket, d: Duration) {
         MaybeTlsStream::Rustls(s) => {
             let _ = s.sock.set_read_timeout(Some(d));
         }
+        _ => {}
     }
 }
 
