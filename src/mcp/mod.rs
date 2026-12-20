@@ -24,12 +24,14 @@
 
 pub mod bridge;
 mod exec;
+pub mod monetization;
 pub mod project_apply;
 pub mod server;
 pub mod sessions;
 pub mod settings;
 pub mod tools;
 pub mod tree;
+pub mod tunnel;
 pub mod ui;
 
 use std::collections::VecDeque;
@@ -237,6 +239,8 @@ pub(crate) enum Op {
     TcWait { quiet: f32, out_from: u64, failed_before: bool },
     /// Asset upload running on a background thread.
     Upload { rx: Receiver<Result<rustudio_account::cloud::UploadedAsset, String>>, meta: UploadMeta },
+    /// A Roblox web call (game passes, developer products) on a background thread.
+    Http { rx: Receiver<Result<J, String>>, what: String },
     /// Batch asset upload running in a worker pool on background threads.
     UploadBatch { rx: Receiver<BatchUploadOutcome> },
     /// Live MicroProfiler + optional Script Profiler recording.
@@ -263,6 +267,8 @@ pub struct Mcp {
     /// Where the settings are kept (None: this run doesn't keep them).
     settings_file: Option<PathBuf>,
     pub(crate) server: Option<Server>,
+    /// The public link's tunnel (settings.remote).
+    pub tunnel: Option<tunnel::Tunnel>,
     shared: Arc<Mutex<Shared>>,
     /// Why the server isn't listening (port taken, …).
     pub error: Option<String>,
@@ -294,6 +300,7 @@ impl Default for Mcp {
             settings: McpSettings::default(),
             settings_file: None,
             server: None,
+            tunnel: None,
             shared: Arc::new(Mutex::new(Shared::default())),
             error: None,
             activity: VecDeque::new(),
@@ -394,6 +401,7 @@ impl Mcp {
             let mut s = self.shared.lock().unwrap();
             s.token = self.settings.token.clone();
             s.require_token = self.settings.require_token;
+            s.remote = self.settings.remote || tunnel::normalize_public(&self.settings.public_url).is_some();
             s.ctx = Some(ctx.clone());
         }
         // A port change restarts it.
@@ -414,10 +422,37 @@ impl Mcp {
         if !want {
             self.error = None;
         }
+        // The public link follows the server and the switch.
+        let tunnel_wanted = self.settings.remote && self.server.is_some();
+        if tunnel_wanted && self.tunnel.is_none() {
+            if let Some(port) = self.port() {
+                self.tunnel = Some(tunnel::Tunnel::start(port));
+            }
+        } else if !tunnel_wanted && self.tunnel.is_some() {
+            self.tunnel = None;
+        }
+    }
+
+    /// The address a client on the internet reaches this window at: the
+    /// person's own public address, else the built-in tunnel's (None while it
+    /// is starting or failed).
+    pub fn public_base(&self) -> Option<String> {
+        tunnel::normalize_public(&self.settings.public_url).or_else(|| match self.tunnel.as_ref()?.state() {
+            tunnel::State::Up(url) => Some(url),
+            _ => None,
+        })
+    }
+
+    /// The link to paste into Claude's "Add custom connector": the public
+    /// address plus the secret path.
+    pub fn connector_link(&self) -> Option<String> {
+        self.server.as_ref()?;
+        Some(format!("{}/mcp/{}", self.public_base()?, self.settings.token))
     }
 
     fn stop_server(&mut self) {
         self.server = None;
+        self.tunnel = None;
         self.shared.lock().unwrap().clients.clear();
         // Calls still queued or running get an answer.
         for p in self.pending.drain(..) {
@@ -598,7 +633,7 @@ impl crate::app::Editor {
         let ask = !self.mcp.allow_all
             && match s.confirm {
                 Confirm::Never => false,
-                Confirm::Live => writes && (live_write || def.group == Group::Live),
+                Confirm::Live => writes && (live_write || def.group == Group::Live || def.group == Group::Monetize),
                 Confirm::Writes => writes,
             };
         Ok(ask)
