@@ -254,7 +254,77 @@ impl Editor {
         }
     }
 
+    /// The link for Claude's "Add custom connector" (claude.ai and the phone
+    /// app): a public address plus the secret path.
+    fn mcp_claude_link_ui(&mut self, ui: &mut egui::Ui) {
+        ui.label(RichText::new("Claude on claude.ai or the phone app").strong());
+        ui.label(
+            RichText::new(
+                "1. Turn MCP on (Settings tab).  2. Turn on the public link below.  3. Copy the link.  \
+                 4. In Claude: Settings > Connectors > Add custom connector, paste it, and add it.  \
+                 Then start a chat and Claude can use this window.",
+            )
+            .small()
+            .color(theme::TEXT_DIM),
+        );
+        if self.mcp.port().is_none() {
+            ui.label(RichText::new("MCP is off: turn it on in the Settings tab first.").color(theme::WARN));
+            return;
+        }
+        let mut remote = self.mcp.settings.remote;
+        if ui.checkbox(&mut remote, "Public link (built-in tunnel)").changed() {
+            self.mcp.settings.remote = remote;
+            self.mcp.save_settings();
+        }
+        match self.mcp.tunnel.as_ref().map(|t| t.state()) {
+            Some(super::tunnel::State::Starting) => {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label("Opening the tunnel…");
+                });
+                ui.ctx().request_repaint_after(std::time::Duration::from_millis(400));
+            }
+            Some(super::tunnel::State::Failed(e)) => {
+                ui.label(RichText::new(format!("The tunnel didn't open: {e}")).color(theme::ERROR));
+                if ui.button("Retry").clicked() {
+                    self.mcp.tunnel = None;
+                }
+            }
+            _ => {}
+        }
+        ui.label(RichText::new("Your own public address (optional: Cloudflare Tunnel, Tailscale Funnel, ngrok … pointing at this port)").small().color(theme::TEXT_DIM));
+        let mut custom = self.mcp.settings.public_url.clone();
+        let edited = ui.add(egui::TextEdit::singleline(&mut custom).hint_text("https://my-box.example.com").desired_width(f32::INFINITY)).changed();
+        if edited {
+            self.mcp.settings.public_url = custom;
+            self.mcp.save_settings();
+        }
+        match self.mcp.connector_link() {
+            Some(link) => {
+                ui.horizontal(|ui| {
+                    if ui.button("Copy link").clicked() {
+                        ui.ctx().copy_text(link.clone());
+                    }
+                    ui.label(RichText::new("The link is a password: anyone who has it can use this window.").small().color(theme::WARN));
+                });
+                let mut shown = link;
+                ui.add(egui::TextEdit::multiline(&mut shown).font(egui::TextStyle::Monospace).desired_rows(2).desired_width(f32::INFINITY));
+                if ui.small_button("New link (the old one stops working)").clicked() {
+                    self.mcp.settings.token = super::settings::new_token();
+                    self.mcp.save_settings();
+                }
+            }
+            None => {
+                ui.label(RichText::new("No link yet: turn the public link on, or enter your own address.").color(theme::TEXT_DIM));
+            }
+        }
+        ui.add_space(6.0);
+        ui.separator();
+        ui.label(RichText::new("Other ways to connect (desktop)").strong());
+    }
+
     fn mcp_connect_ui(&mut self, ui: &mut egui::Ui) {
+        self.mcp_claude_link_ui(ui);
         let port = self.mcp.port().unwrap_or(self.mcp.settings.port);
         let url = format!("http://127.0.0.1:{port}/mcp");
         let token = self.mcp.settings.require_token.then_some(self.mcp.settings.token.as_str());
