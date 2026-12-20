@@ -76,6 +76,9 @@ pub struct ClientInfo {
 pub struct Shared {
     pub token: String,
     pub require_token: bool,
+    /// A public link is open (the tunnel, or an address of the person's own):
+    /// the token is required whatever `require_token` says.
+    pub remote: bool,
     /// MCP sessions by Mcp-Session-Id.
     pub clients: HashMap<String, ClientInfo>,
     pub ctx: Option<egui::Context>,
@@ -260,11 +263,24 @@ fn handle(req: &Request, out: &mut TcpStream, tx: &Sender<Job>, shared: &Arc<Mut
     if !origin_allowed(req.header("origin")) {
         return respond(out, "403 Forbidden", &[], b"Origin not allowed");
     }
-    let (token, require) = {
+    let (token, require, remote) = {
         let s = shared.lock().unwrap();
-        (s.token.clone(), s.require_token)
+        (s.token.clone(), s.require_token, s.remote)
     };
-    if require && !token_ok(req.header("authorization"), &token) {
+    // The link's secret path (`/mcp/<token>`): clients that can only be given
+    // a URL (claude.ai's custom connectors) carry the token in it. A wrong
+    // token is a plain 404, so a probe learns nothing.
+    let mut path = path;
+    let mut by_path = false;
+    if let Some(rest) = path.strip_prefix("/mcp/") {
+        if !token.is_empty() && token_ok(Some(rest.trim_end_matches('/')), &token) {
+            by_path = true;
+            path = "/mcp";
+        } else {
+            return respond(out, "404 Not Found", &[], b"not found");
+        }
+    }
+    if (require || remote) && !by_path && !token_ok(req.header("authorization"), &token) {
         return respond(
             out,
             "401 Unauthorized",
@@ -391,6 +407,7 @@ pub fn handle_message(msg: &J, info: &J, call: &mut dyn FnMut(&str, J) -> ToolRe
     }
 }
 
+/// What a client is told once it connects.
 fn instructions(info: &J) -> String {
     let place = info.get("title").and_then(|t| t.as_str()).unwrap_or("?");
     format!(
@@ -399,7 +416,10 @@ fn instructions(info: &J) -> String {
          screenshots, and a live Team Create session when one is open. Paths are GetFullName paths (\"Workspace.Map.Door\"). \
          Writes are undoable (undo). On a live Team Create place, writes reach every collaborator and script edits become \
          drafts to commit (team_create_commit_drafts), then team_create_wait. Tool groups the person turned off fail with a \
-         message saying so. session_info lists the other rustudio windows.",
+         message saying so. session_info lists the other rustudio windows. \
+         get_selection says what the person has selected; screenshot shows the 3D view. With the monetization group on, \
+         list / create / update_game_pass and list / create / update_developer_product manage the experience's game passes \
+         and developer products (real, for the signed-in account), and upload_asset / upload_assets return rbxassetid ids.",
         info.get("pid").and_then(|p| p.as_u64()).unwrap_or(0)
     )
 }
@@ -453,6 +473,23 @@ mod tests {
         assert!(!token_ok(Some("Bearer abc124"), "abc123"));
         assert!(!token_ok(Some("Bearer abc"), "abc123"));
         assert!(!token_ok(None, "abc123"));
+    }
+
+    #[test]
+    fn the_secret_path_lets_a_request_in() {
+        let shared = Arc::new(Mutex::new(Shared { token: "t0k".into(), require_token: true, remote: true, ..Default::default() }));
+        let server = Server::start(47200, 50, shared).unwrap();
+        let get = |path: &str| -> String {
+            let mut s = TcpStream::connect(("127.0.0.1", server.port)).unwrap();
+            write!(s, "POST {path} HTTP/1.1\r\nHost: x\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{{}}").unwrap();
+            let mut text = String::new();
+            s.read_to_string(&mut text).unwrap();
+            text.lines().next().unwrap_or("").to_string()
+        };
+        assert!(get("/mcp").starts_with("HTTP/1.1 401"));
+        assert!(get("/mcp/wrong").starts_with("HTTP/1.1 404"));
+        // (a body of {} is a JSON-RPC message with nothing to answer: 202, not 401 / 404)
+        assert!(get("/mcp/t0k").starts_with("HTTP/1.1 202"));
     }
 
     #[test]
