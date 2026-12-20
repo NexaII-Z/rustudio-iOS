@@ -1,11 +1,4 @@
 <p align="center">
-⚠️⚠️⚠️⚠️⚠️⚠️⚠️⚠️⚠️⚠️⚠️⚠️⚠️⚠️⚠️⚠️⚠️⚠️
-</p>
-MacOS runners has got problems which made RuStudio iOS v1.0.2 Version Might Take A Lot, reminder This Project Is Not Abandoned.
-
-Along With iOS Making it difficult to download IPA these days
-
-<p align="center">
   <img src="assets/icons/rustudio-256.png" width="128" alt="rustudio icon">
 </p>
 
