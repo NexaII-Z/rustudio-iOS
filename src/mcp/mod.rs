@@ -26,12 +26,12 @@ pub mod bridge;
 mod exec;
 pub mod monetization;
 pub mod project_apply;
+pub mod relay;
 pub mod server;
 pub mod sessions;
 pub mod settings;
 pub mod tools;
 pub mod tree;
-pub mod tunnel;
 pub mod ui;
 
 use std::collections::VecDeque;
@@ -267,8 +267,8 @@ pub struct Mcp {
     /// Where the settings are kept (None: this run doesn't keep them).
     settings_file: Option<PathBuf>,
     pub(crate) server: Option<Server>,
-    /// The public link's tunnel (settings.remote).
-    pub tunnel: Option<tunnel::Tunnel>,
+    /// The connection out to the public relay (settings.remote).
+    pub relay: Option<relay::Relay>,
     shared: Arc<Mutex<Shared>>,
     /// Why the server isn't listening (port taken, …).
     pub error: Option<String>,
@@ -300,7 +300,7 @@ impl Default for Mcp {
             settings: McpSettings::default(),
             settings_file: None,
             server: None,
-            tunnel: None,
+            relay: None,
             shared: Arc::new(Mutex::new(Shared::default())),
             error: None,
             activity: VecDeque::new(),
@@ -401,7 +401,7 @@ impl Mcp {
             let mut s = self.shared.lock().unwrap();
             s.token = self.settings.token.clone();
             s.require_token = self.settings.require_token;
-            s.remote = self.settings.remote || tunnel::normalize_public(&self.settings.public_url).is_some();
+            s.remote = self.settings.remote || relay::normalize_public(&self.settings.public_url).is_some();
             s.ctx = Some(ctx.clone());
         }
         // A port change restarts it.
@@ -422,25 +422,22 @@ impl Mcp {
         if !want {
             self.error = None;
         }
-        // The public link follows the server and the switch.
-        let tunnel_wanted = self.settings.remote && self.server.is_some();
-        if tunnel_wanted && self.tunnel.is_none() {
-            if let Some(port) = self.port() {
-                self.tunnel = Some(tunnel::Tunnel::start(port));
+        // The relay connection follows the server, the switch, the address and the key.
+        let base = relay::normalize_public(&self.settings.public_url);
+        let relay_wanted = self.settings.remote && self.server.is_some() && base.is_some() && !self.settings.relay_key.is_empty();
+        if relay_wanted && self.relay.is_none() {
+            if let (Some(port), Some(base)) = (self.port(), base) {
+                self.relay = Some(relay::Relay::start(base, self.settings.relay_key.clone(), port));
             }
-        } else if !tunnel_wanted && self.tunnel.is_some() {
-            self.tunnel = None;
+        } else if !relay_wanted && self.relay.is_some() {
+            self.relay = None;
         }
     }
 
-    /// The address a client on the internet reaches this window at: the
-    /// person's own public address, else the built-in tunnel's (None while it
-    /// is starting or failed).
+    /// The address a client on the internet reaches this window at (the
+    /// relay's, or a tunnel of the person's own).
     pub fn public_base(&self) -> Option<String> {
-        tunnel::normalize_public(&self.settings.public_url).or_else(|| match self.tunnel.as_ref()?.state() {
-            tunnel::State::Up(url) => Some(url),
-            _ => None,
-        })
+        relay::normalize_public(&self.settings.public_url)
     }
 
     /// The link to paste into Claude's "Add custom connector": the public
@@ -452,7 +449,7 @@ impl Mcp {
 
     fn stop_server(&mut self) {
         self.server = None;
-        self.tunnel = None;
+        self.relay = None;
         self.shared.lock().unwrap().clients.clear();
         // Calls still queued or running get an answer.
         for p in self.pending.drain(..) {
