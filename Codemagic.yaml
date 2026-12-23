@@ -1,0 +1,36 @@
+workflows:
+  ios-ipa:
+    name: RuStudio iOS IPA
+    instance_type: mac_mini_m2
+    max_build_duration: 120
+    environment:
+      xcode: latest
+      vars:
+        CARGO_TERM_COLOR: always
+        CARGO_INCREMENTAL: "0"
+        IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+        # Fast build. For the slow thin-LTO build set LTO to "thin" and CODEGEN_UNITS to "1".
+        CARGO_PROFILE_RELEASE_LTO: "off"
+        CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+    cache:
+      cache_paths:
+        - $HOME/.cargo/registry
+        - $HOME/.cargo/git
+        - target
+    scripts:
+      - name: Install Rust
+        script: |
+          curl https://sh.rustup.rs -sSf | sh -s -- -y --profile minimal --default-toolchain stable
+          . "$HOME/.cargo/env"
+          rustup target add aarch64-apple-ios
+      - name: Build
+        script: |
+          . "$HOME/.cargo/env"
+          cargo build --release --target aarch64-apple-ios --bin rustudio
+      - name: Pack IPA
+        script: |
+          mkdir -p dist
+          bash tools/ios/bundle.sh target/aarch64-apple-ios/release/rustudio dist/rustudio-ios.ipa
+          unzip -l dist/rustudio-ios.ipa
+    artifacts:
+      - dist/rustudio-ios.ipa
