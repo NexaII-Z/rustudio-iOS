@@ -338,7 +338,35 @@ impl Editor {
         ui.label(RichText::new("Other ways to connect (desktop)").strong());
     }
 
+    /// Claude's chat without leaving the editor: a web view of claude.ai on iOS,
+    /// the browser elsewhere.
+    fn mcp_claude_chat_ui(&mut self, ui: &mut egui::Ui) {
+        ui.label(RichText::new("Claude chat").strong());
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().button_padding = egui::vec2(12.0, 8.0);
+            if ui.button("New Claude chat").clicked() {
+                #[cfg(target_os = "ios")]
+                crate::claude_chat::request(crate::claude_chat::Open::NewChat);
+                #[cfg(not(target_os = "ios"))]
+                ui.ctx().open_url(egui::OpenUrl::new_tab("https://claude.ai/new"));
+            }
+            if ui.button("View my chats").clicked() {
+                #[cfg(target_os = "ios")]
+                crate::claude_chat::request(crate::claude_chat::Open::MyChats);
+                #[cfg(not(target_os = "ios"))]
+                ui.ctx().open_url(egui::OpenUrl::new_tab("https://claude.ai/recents"));
+            }
+        });
+        ui.label(
+            RichText::new("Opens claude.ai inside rustudio with your account. Sign in with an email code (Google and Apple sign-in don't work in an embedded view). Switch the RuStudio connector on in a chat's tools menu.")
+                .small()
+                .color(theme::TEXT_DIM),
+        );
+        ui.separator();
+    }
+
     fn mcp_connect_ui(&mut self, ui: &mut egui::Ui) {
+        self.mcp_claude_chat_ui(ui);
         self.mcp_claude_link_ui(ui);
         let port = self.mcp.port().unwrap_or(self.mcp.settings.port);
         let url = format!("http://127.0.0.1:{port}/mcp");
