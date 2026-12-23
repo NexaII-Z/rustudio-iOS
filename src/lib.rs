@@ -43,6 +43,8 @@ mod native_loop;
 pub mod android;
 #[cfg(target_os = "ios")]
 pub mod ios_text;
+#[cfg(target_os = "ios")]
+pub mod claude_chat;
 pub mod graphics_settings;
 pub mod browser;
 pub use rustudio_player::{account, asset_report, emote_wheel, game, game_view, keys, offscreen, run_harness, player_app, play};
