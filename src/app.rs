@@ -458,6 +458,10 @@ pub struct RustudioApp {
     /// (src/ios_text.rs).
     #[cfg(target_os = "ios")]
     ios_text: crate::ios_text::TextBar,
+    /// Claude's chat (claude.ai in a web view) over the editor on iOS
+    /// (src/claude_chat.rs), opened from the MCP window.
+    #[cfg(target_os = "ios")]
+    claude_chat: crate::claude_chat::ClaudeChat,
     /// The display's refresh rate in Hz (0 unknown): the frame budget the
     /// CPU governor is told (src/android/perf_hint.rs).
     #[cfg_attr(not(target_os = "android"), allow(dead_code))]
@@ -830,6 +834,8 @@ impl RustudioApp {
             text_bar: Default::default(),
             #[cfg(target_os = "ios")]
             ios_text: Default::default(),
+            #[cfg(target_os = "ios")]
+            claude_chat: Default::default(),
             refresh_hz: display_refresh_hz(),
             cpu_usage: None,
             pace_next: None,
@@ -3335,6 +3341,7 @@ impl RustudioApp {
         {
             let textbox = self.ed.textbox_focused();
             self.ios_text.end_frame(&ctx, textbox);
+            self.claude_chat.ui(&ctx);
         }
         // The memory, as it grows (src/android/memory.rs).
         #[cfg(target_os = "android")]
