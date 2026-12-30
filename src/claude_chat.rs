@@ -144,7 +144,7 @@ impl ClaudeChat {
             if !self.open {
                 return;
             }
-            let rect = ctx.screen_rect();
+            let rect = ctx.viewport_rect();
             let k = ctx.pixels_per_point() as f64 / screen_scale();
             let frame = CGRect { origin: CGPoint { x: 0.0, y: 0.0 }, size: CGSize { width: rect.width() as f64 * k, height: rect.height() as f64 * k } };
             let Some(w) = make_web(frame) else { return };
@@ -166,7 +166,7 @@ impl ClaudeChat {
             _ => {}
         }
 
-        let screen = ctx.screen_rect();
+        let screen = ctx.viewport_rect();
         let top = ctx.content_rect().top();
         let mut close = false;
         let mut action: Option<&str> = None;
